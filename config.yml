@@ -1,0 +1,127 @@
+# 主配置（对齐 docs/asr-design.md §7）；仓库内模型多为 model_quant / decoder_quant
+server:
+  host: "0.0.0.0"
+  port: 8000
+  enable_test_page: true
+  read_timeout: 30s
+  write_timeout: 120s
+  idle_timeout: 300s
+  max_connections: 1000
+  tls:
+    enabled: false
+    cert_file: ""
+    key_file: ""
+
+model:
+  paraformer:
+    onnx: "./models/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-onnx/model_quant.onnx"
+    tokens: "./models/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-onnx/tokens.json"
+    cmvn: "./models/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-onnx/am.mvn"
+    config_yaml: "./models/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-onnx/config.yaml"
+  paraformer_online:
+    encoder_onnx: "./models/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-online-onnx/model_quant.onnx"
+    decoder_onnx: "./models/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-online-onnx/decoder_quant.onnx"
+    config: "./models/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-online-onnx/config.yaml"
+    tokens: "./models/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-online-onnx/tokens.json"
+    cmvn: "./models/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-online-onnx/am.mvn"
+    frame_chunk: [5, 10, 5]
+  # 离线转写：FSMN VAD 按停顿切段后再 ASR。句尾切段与 FunASR model_conf 一致：优先 speech_to_sil_time_thres（默认 150ms），
+  # max_end_silence_time（默认 800ms）仅作上限；更细粒度请直接编辑下方目录内 config.yaml（与 ModelScope/FunASR 模型包一致）。
+  vad:
+    onnx: "./models/speech_fsmn_vad_zh-cn-16k-common-onnx/model_quant.onnx"
+    config_yaml: "./models/speech_fsmn_vad_zh-cn-16k-common-onnx/config.yaml"
+    cmvn: "./models/speech_fsmn_vad_zh-cn-16k-common-onnx/am.mvn"
+  # 标点：与同目录下 jieba.c.dict、jieba_usr_dict 一起做纯 Go 前向最大匹配分词（model_conf.seg_jieba: false 可关闭加载）
+  punc:
+    onnx: "./models/punc_ct-transformer_cn-en-common-vocab471067-large-onnx/model_quant.onnx"
+    vocab: "./models/punc_ct-transformer_cn-en-common-vocab471067-large-onnx/tokens.json"
+    config_yaml: "./models/punc_ct-transformer_cn-en-common-vocab471067-large-onnx/config.yaml"
+  # 规则引擎 ITN（中文数字/日期/金额/小数/电话）；无需模型文件
+  rule_itn:
+    disabled: false
+    phone_min_digits: 7
+  # 说话人区分：CAM++/ECAPA 等 speaker ONNX（输入一般为 fbank + lengths），结果写入 data[].vprName（S1/S2…）；下载模型后填写 onnx。
+  speaker:
+    enabled: true
+    onnx: "./models/speech_campplus_sv_zh-cn_16k-common-onnx/sv.onnx"
+    similarity_threshold: 0.72
+    update_ema: 0.65
+    min_duration_ms: 320
+    # 若与 paraformer 特征不一致再取消注释并修改（如 num_mels: 80）
+    # sample_rate: 16000
+    # num_mels: 80
+    # frame_length_ms: 25
+    # frame_shift_ms: 10
+    # fft_size: 512
+  num_workers: 0
+  execution_provider: "cpu"
+  intra_op_threads: 4
+  inter_op_threads: 1
+  feature:
+    sample_rate: 16000
+    num_mels: 80
+    frame_length_ms: 25
+    frame_shift_ms: 10
+    fft_size: 512
+    fmin: 0
+    fmax: 8000
+    preemph: 0.97
+    window: "hamming"
+
+audio:
+  # 离线长音频（如 20min+）；过小会在解码成功后因超长被拒绝
+  max_duration: 3600s
+  # Paraformer 单次推理最长秒数（VAD 段更长时在段内再切块拼接）；过小易超时，过大易占内存
+  offline_asr_chunk_sec: 120
+  # 单任务转写总超时（须大于「音频时长/块长×单次 ASR」量级）；默认 3h
+  offline_task_timeout: 180m
+  # 离线 VAD 切段后并行 ASR 的并发数；0 表示 max(1, CPU核数/2)，且不超过 model.num_workers 对应的引擎池大小
+  offline_segment_concurrency: 0
+  max_file_size: 104857600
+  supported_formats: ["wav", "pcm", "mp3", "m4a", "aac", "ogg", "flac", "opus"]
+  default_format: "pcm"
+  ffmpeg:
+    enabled: true
+    binary: "ffmpeg"
+    timeout: 90s
+
+stream:
+  chunk_size: 1920
+  silence_timeout: 1500ms
+  # 已用于非 WS 场景的参考；WebSocket 连续识别以 max_buffer_duration 为 PCM 环形缓冲上限。
+  max_speech_duration: 30s
+  # 单路 WS 会话在内存中累计的 16k PCM 最长时长（超限会强制切段/裁剪，避免长时间不暂停拖满内存）
+  max_buffer_duration: 60s
+  # WebSocket 专用：单段最长 ms（未检测到句末时会按此值兜底强切）；稳定性优先时建议 >= 2500。
+  vad_max_segment_ms: 2800
+  # 句尾连续静音达到约此值（ms）即封段；调大可减少句内误切，代价是稍慢出字。
+  vad_trailing_silence_ms: 700
+  # 缓冲满此毫秒即尝试 VAD；适中取值可兼顾开销与稳定性。
+  flush_min_ms: 300
+  partial_interval: 300ms
+  max_sessions: 200
+
+vad:
+  threshold: 0.5
+  min_speech_ms: 250
+  min_silence_ms: 500
+  max_speech_ms: 30000
+
+hotwords:
+  enabled: true
+  file: "./configs/hotwords.txt"
+  reload_interval: 60s
+  merge_with_request: true
+  max_extra_words: 200
+  max_total_chars: 8192
+
+log:
+  level: "info"
+  format: "text"
+  output: "stdout"
+  file_path: "./logs/asr-server.log"
+
+metrics:
+  enabled: true
+  port: 9090
+  path: "/metrics"

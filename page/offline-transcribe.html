@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>离线转录</title>
+<style>
+  :root {
+    --page-bg: #f5f6f8;
+    --bubble: #eef2f7;
+    --bubble-alt: #e9eef6;
+    --accent: #2b7ae8;
+    --text: #2d3748;
+    --muted: #718096;
+    --bar-track: #e2e8f0;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    min-height: 100%;
+    background: var(--page-bg);
+    color: var(--text);
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .shell {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 20px 16px 220px;
+  }
+  h1 {
+    font-size: 1.125rem;
+    font-weight: 600;
+    margin: 0 0 16px;
+    color: var(--text);
+  }
+  .upload-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 20px;
+    padding: 14px 16px;
+    background: #fff;
+    border-radius: 10px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.06);
+  }
+  .upload-row input[type=file] {
+    font-size: 0.8125rem;
+    max-width: 100%;
+  }
+  .btn-transcribe {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    padding: 10px 22px;
+    border-radius: 8px;
+    font-size: 0.9375rem;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  .btn-transcribe:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .status {
+    font-size: 0.8125rem;
+    color: var(--muted);
+    flex: 1;
+    min-width: 140px;
+  }
+  .status.err { color: #c62828; }
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .segment {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .segment-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8125rem;
+    color: var(--muted);
+    padding-left: 2px;
+  }
+  .segment-header .icon {
+    width: 18px;
+    height: 18px;
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+  .segment-header .name {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .segment-header .time {
+    font-variant-numeric: tabular-nums;
+    margin-left: 2px;
+  }
+  .bubble {
+    margin-left: 26px;
+    background: var(--bubble-alt);
+    border-radius: 8px;
+    padding: 12px 14px;
+    font-size: 1rem;
+    line-height: 1.55;
+    word-break: break-word;
+    cursor: pointer;
+    transition: background .15s;
+    box-shadow: 0 1px 2px rgba(15, 30, 60, 0.04);
+  }
+  .bubble:hover {
+    background: var(--bubble);
+  }
+  .bubble:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .hint {
+    font-size: 0.8125rem;
+    color: var(--muted);
+    line-height: 1.5;
+    margin-bottom: 16px;
+  }
+  /* 底部悬浮播放条 */
+  .player-dock {
+    position: fixed;
+    left: 50%;
+    bottom: 20px;
+    transform: translateX(-50%);
+    width: calc(100% - 32px);
+    max-width: 680px;
+    background: #fff;
+    border-radius: 14px;
+    box-shadow: 0 8px 28px rgba(15, 30, 60, 0.12), 0 0 1px rgba(0,0,0,.06);
+    padding: 14px 16px 16px;
+    z-index: 100;
+  }
+  .player-row-time {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .player-row-time .cur, .player-row-time .tot {
+    min-width: 3.6em;
+    font-weight: 600;
+  }
+  .progress-wrap {
+    flex: 1;
+    height: 6px;
+    background: var(--bar-track);
+    border-radius: 3px;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    border-radius: 3px;
+    pointer-events: none;
+  }
+  .player-row-btns {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+  }
+  .btn-round {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.62rem;
+    color: var(--muted);
+    line-height: 1.1;
+    padding: 0;
+    gap: 1px;
+  }
+  .btn-round span.arrow {
+    font-size: 0.95rem;
+    line-height: 1;
+  }
+  .btn-play {
+    width: 52px;
+    height: 52px;
+    background: var(--accent);
+    border: none;
+    color: #fff;
+  }
+  .btn-play svg {
+    margin-left: 2px;
+  }
+  audio { display: none; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <h1>离线转录</h1>
+  <p class="hint">上传音频文件后点击「转录」，结果将按句展示。点击某句气泡可跳转到对应时间（需先选择本地音频）。</p>
+
+  <div class="upload-row">
+    <input type="file" id="audioFile" accept="audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac,.opus,.pcm">
+    <button type="button" class="btn-transcribe" id="btnTranscribe" disabled>转录</button>
+    <span class="status" id="status">请选择文件</span>
+  </div>
+
+  <div class="list" id="list"></div>
+</div>
+
+<audio id="player" preload="metadata"></audio>
+
+<div class="player-dock">
+  <div class="player-row-time">
+    <span class="cur" id="tCur">00:00:00</span>
+    <div class="progress-wrap" id="progressWrap" title="点击跳转">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+    <span class="tot" id="tTot">00:00:00</span>
+  </div>
+  <div class="player-row-btns">
+    <button type="button" class="btn-round" id="btnBack15" title="后退 15 秒" aria-label="后退15秒">
+      <span class="arrow">↺</span>
+      <span>15</span>
+    </button>
+    <button type="button" class="btn-round btn-play" id="btnPlay" title="播放/暂停" aria-label="播放">
+      <svg id="iconPlay" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+      <svg id="iconPause" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+    </button>
+    <button type="button" class="btn-round" id="btnFwd15" title="前进 15 秒" aria-label="前进15秒">
+      <span class="arrow">↻</span>
+      <span>15</span>
+    </button>
+  </div>
+</div>
+
+<script>
+(function () {
+  var $file = document.getElementById('audioFile');
+  var $btn = document.getElementById('btnTranscribe');
+  var $status = document.getElementById('status');
+  var $list = document.getElementById('list');
+  var audio = document.getElementById('player');
+  var $tCur = document.getElementById('tCur');
+  var $tTot = document.getElementById('tTot');
+  var $progressWrap = document.getElementById('progressWrap');
+  var $progressFill = document.getElementById('progressFill');
+  var $btnPlay = document.getElementById('btnPlay');
+  var $iconPlay = document.getElementById('iconPlay');
+  var $iconPause = document.getElementById('iconPause');
+  var $btnBack15 = document.getElementById('btnBack15');
+  var $btnFwd15 = document.getElementById('btnFwd15');
+
+  var objectUrl = null;
+  var pollAborted = false;
+
+  function setStatus(msg, isErr) {
+    $status.textContent = msg;
+    $status.className = 'status' + (isErr ? ' err' : '');
+  }
+
+  function formatHMS(sec) {
+    sec = Math.max(0, Math.floor(sec || 0));
+    var h = Math.floor(sec / 3600);
+    var m = Math.floor((sec % 3600) / 60);
+    var s = sec % 60;
+    function z(n) { return (n < 10 ? '0' : '') + n; }
+    return z(h) + ':' + z(m) + ':' + z(s);
+  }
+
+  function formatHMSFromMs(ms) {
+    return formatHMS((ms || 0) / 1000);
+  }
+
+  function iconSVG() {
+    return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>';
+  }
+
+  function escapeHtml(s) {
+    var d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  function renderItems(items) {
+    $list.innerHTML = '';
+    if (!items || !items.length) {
+      var p = document.createElement('p');
+      p.className = 'hint';
+      p.textContent = '未返回识别句子。';
+      $list.appendChild(p);
+      return;
+    }
+    items.forEach(function (row) {
+      var speaker = (row.vprName && String(row.vprName).trim()) ? String(row.vprName).trim() : 'speaker_0';
+      var seg = document.createElement('div');
+      seg.className = 'segment';
+      var head = document.createElement('div');
+      head.className = 'segment-header';
+      head.innerHTML = iconSVG() +
+        '<span class="name">' + escapeHtml(speaker) + '</span>' +
+        '<span class="time">' + formatHMSFromMs(row.begin_time) + '</span>';
+      var bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      bubble.textContent = row.text || '';
+      bubble.setAttribute('role', 'button');
+      bubble.setAttribute('tabindex', '0');
+      bubble.dataset.beginMs = String(row.begin_time || 0);
+      bubble.addEventListener('click', function () {
+        seekToMs(parseInt(bubble.dataset.beginMs, 10) || 0);
+      });
+      bubble.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); seekToMs(parseInt(bubble.dataset.beginMs, 10) || 0); }
+      });
+      seg.appendChild(head);
+      seg.appendChild(bubble);
+      $list.appendChild(seg);
+    });
+  }
+
+  function seekToMs(ms) {
+    if (!audio.src) return;
+    audio.currentTime = Math.max(0, ms / 1000);
+    audio.play().catch(function () {});
+    syncPlayIcons();
+  }
+
+  function bindAudioFromFile(file) {
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+      objectUrl = null;
+    }
+    objectUrl = URL.createObjectURL(file);
+    audio.src = objectUrl;
+    audio.load();
+  }
+
+  function updateProgress() {
+    var d = audio.duration;
+    if (!isFinite(d) || d <= 0) {
+      $tTot.textContent = '00:00:00';
+      $progressFill.style.width = '0%';
+      return;
+    }
+    $tTot.textContent = formatHMS(d);
+    $tCur.textContent = formatHMS(audio.currentTime || 0);
+    var p = (audio.currentTime / d) * 100;
+    $progressFill.style.width = Math.min(100, Math.max(0, p)) + '%';
+  }
+
+  function syncPlayIcons() {
+    var paused = audio.paused;
+    $iconPlay.style.display = paused ? 'block' : 'none';
+    $iconPause.style.display = paused ? 'none' : 'block';
+  }
+
+  audio.addEventListener('timeupdate', updateProgress);
+  audio.addEventListener('loadedmetadata', updateProgress);
+  audio.addEventListener('play', syncPlayIcons);
+  audio.addEventListener('pause', syncPlayIcons);
+
+  $progressWrap.addEventListener('click', function (e) {
+    var d = audio.duration;
+    if (!isFinite(d) || d <= 0) return;
+    var rect = $progressWrap.getBoundingClientRect();
+    var x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    audio.currentTime = x * d;
+    updateProgress();
+  });
+
+  $btnPlay.addEventListener('click', function () {
+    if (!audio.src) return;
+    if (audio.paused) {
+      audio.play().catch(function () {});
+    } else {
+      audio.pause();
+    }
+  });
+
+  $btnBack15.addEventListener('click', function () {
+    if (!audio.src) return;
+    audio.currentTime = Math.max(0, (audio.currentTime || 0) - 15);
+    updateProgress();
+  });
+
+  $btnFwd15.addEventListener('click', function () {
+    if (!audio.src) return;
+    var d = audio.duration;
+    audio.currentTime = Math.min(isFinite(d) ? d : 99999, (audio.currentTime || 0) + 15);
+    updateProgress();
+  });
+
+  $file.addEventListener('change', function () {
+    var f = $file.files && $file.files[0];
+    if (!f) {
+      $btn.disabled = true;
+      setStatus('请选择文件', false);
+      return;
+    }
+    bindAudioFromFile(f);
+    $btn.disabled = false;
+    setStatus('已选择：' + f.name + '，点击「转录」开始', false);
+    $list.innerHTML = '';
+    updateProgress();
+  });
+
+  async function upload(file) {
+    var fd = new FormData();
+    fd.append('file', file, file.name);
+    var res = await fetch('/asr/api/v1/file/upload', { method: 'POST', body: fd });
+    var j = await res.json();
+    if (String(j.status) !== '200') throw new Error(j.message || 'upload failed');
+    if (!j.result) throw new Error(j.message || 'no audio id');
+    return j.result;
+  }
+
+  async function startAsr(audioId) {
+    var res = await fetch('/asr/api/v1/file/startAsr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audioId: audioId })
+    });
+    var j = await res.json();
+    if (String(j.status) !== '200') throw new Error(j.message || 'startAsr failed');
+    if (!j.result) throw new Error(j.message || 'no task id');
+    return j.result;
+  }
+
+  async function pollResult(taskId) {
+    pollAborted = false;
+    var maxTries = 600;
+    for (var i = 0; i < maxTries; i++) {
+      if (pollAborted) throw new Error('已取消');
+      var res = await fetch('/asr/api/v1/file/asrResult', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ taskId: taskId })
+      });
+      var j = await res.json();
+      if (j.result === '0') return j.data || [];
+      if (j.result === '-1') throw new Error(j.message || '识别失败');
+      setStatus('识别中… (' + (i + 1) + ')', false);
+      await new Promise(function (r) { setTimeout(r, 500); });
+    }
+    throw new Error('轮询超时');
+  }
+
+  $btn.addEventListener('click', async function () {
+    var f = $file.files && $file.files[0];
+    if (!f) {
+      setStatus('请先选择音频文件', true);
+      return;
+    }
+    $btn.disabled = true;
+    try {
+      setStatus('上传中…', false);
+      var audioId = await upload(f);
+      setStatus('创建任务…', false);
+      var taskId = await startAsr(audioId);
+      setStatus('识别中…', false);
+      var data = await pollResult(taskId);
+      setStatus('完成', false);
+      renderItems(data);
+      updateProgress();
+    } catch (e) {
+      console.error(e);
+      setStatus(e.message || String(e), true);
+    } finally {
+      $btn.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

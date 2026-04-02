@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>实时语音转录</title>
+<style>
+  :root {
+    --page-bg: #f0f4f8;
+    --bubble-bg: #e9eff5;
+    --accent: #2b7ae8;
+    --accent-line: #3b82f6;
+    --text: #2d3748;
+    --text-header: #4a5568;
+    --muted: #718096;
+    --danger: #e85a6e;
+    --panel-bg: #ffffff;
+    --duration-pill-bg: #ebe4f5;
+    --duration-pink: #e0567a;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    min-height: 100%;
+    height: 100%;
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--text);
+    background: var(--page-bg);
+  }
+  .app {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 220px;
+  }
+  .feed {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px 16px 24px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .feed-inner {
+    max-width: 720px;
+    margin: 0 auto;
+  }
+  .hint-top {
+    font-size: 0.8125rem;
+    color: var(--muted);
+    margin-bottom: 18px;
+    line-height: 1.5;
+    padding: 0 2px;
+  }
+  .transcript-list {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .segment {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .segment-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-left: 2px;
+    font-size: 0.8125rem;
+    color: var(--text-header);
+  }
+  .segment-header .icon {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    color: var(--accent);
+  }
+  .segment-header .name {
+    font-weight: 600;
+    color: var(--text-header);
+  }
+  .segment-header .time {
+    font-variant-numeric: tabular-nums;
+    margin-left: 2px;
+    color: var(--text-header);
+  }
+  .bubble {
+    width: 100%;
+    max-width: 100%;
+    background: var(--bubble-bg);
+    border-radius: 10px;
+    padding: 14px 16px;
+    font-size: 1rem;
+    line-height: 1.55;
+    word-break: break-word;
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(15, 30, 60, 0.05);
+  }
+  .dock-wrap {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 0 16px calc(20px + env(safe-area-inset-bottom));
+    pointer-events: none;
+    z-index: 50;
+  }
+  .dock {
+    pointer-events: auto;
+    max-width: 680px;
+    margin: 0 auto;
+    background: var(--panel-bg);
+    border-radius: 14px;
+    box-shadow: 0 8px 28px rgba(15, 30, 60, 0.12), 0 0 1px rgba(0,0,0,.06);
+    padding: 14px 16px 16px;
+  }
+  .dock-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #eef2f6;
+  }
+  .dock-top .left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    color: var(--text);
+    border: none;
+    background: none;
+    padding: 0;
+    font: inherit;
+    font-size: 0.875rem;
+  }
+  .dock-top .kw-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    background: var(--accent);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+  .dock-top .right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    border: none;
+    background: none;
+    padding: 0;
+    font: inherit;
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+  .dock-top .right svg {
+    width: 18px;
+    height: 18px;
+    opacity: 0.9;
+  }
+  .dock-bottom {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .dock-bottom .left-cluster {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .wave {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 22px;
+  }
+  .wave span {
+    display: block;
+    width: 3px;
+    background: var(--accent-line);
+    border-radius: 2px;
+    animation: wavePulse 0.85s ease-in-out infinite;
+  }
+  .wave span:nth-child(1) { height: 35%; animation-delay: 0s; }
+  .wave span:nth-child(2) { height: 65%; animation-delay: 0.08s; }
+  .wave span:nth-child(3) { height: 100%; animation-delay: 0.16s; }
+  .wave span:nth-child(4) { height: 50%; animation-delay: 0.12s; }
+  .wave span:nth-child(5) { height: 78%; animation-delay: 0.2s; }
+  .wave.idle span {
+    animation: none;
+    height: 30%;
+    opacity: 0.35;
+  }
+  @keyframes wavePulse {
+    0%, 100% { transform: scaleY(0.45); }
+    50% { transform: scaleY(1); }
+  }
+  .session-timer {
+    font-variant-numeric: tabular-nums;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--text);
+    min-width: 4.5em;
+  }
+  .duration-pill {
+    flex: 1;
+    min-width: 160px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    background: var(--duration-pill-bg);
+    border-radius: 999px;
+    padding: 10px 18px;
+    font-size: 0.8125rem;
+  }
+  .duration-pill .label {
+    color: var(--text);
+    font-weight: 500;
+  }
+  .duration-pill .value {
+    color: var(--duration-pink);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.9375rem;
+  }
+  .dock-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+  .btn-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    border: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .btn-pause {
+    background: var(--accent);
+    color: #fff;
+  }
+  .btn-pause:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn-stop {
+    background: var(--danger);
+    color: #fff;
+  }
+  .dock-extra {
+    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .btn-primary {
+    font-size: 0.875rem;
+    padding: 10px 18px;
+    border-radius: 8px;
+    border: none;
+    background: var(--accent);
+    color: #fff;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  .btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .btn-secondary {
+    font-size: 0.875rem;
+    padding: 10px 18px;
+    border-radius: 8px;
+    border: 1px solid #cfd8e3;
+    background: #fff;
+    cursor: pointer;
+    color: var(--text);
+  }
+  .status-line {
+    font-size: 0.75rem;
+    color: var(--muted);
+    flex: 1;
+    min-width: 100px;
+  }
+  .status-line.err { color: #c62828; }
+  .footer-link {
+    text-align: center;
+    margin-top: 10px;
+    font-size: 0.68rem;
+    color: var(--muted);
+  }
+  .footer-link a { color: var(--accent); }
+  @media (max-width: 520px) {
+    .dock-bottom { justify-content: flex-start; }
+    .duration-pill { order: 3; width: 100%; margin-top: 4px; }
+    .dock-actions { margin-left: 0; order: 4; width: 100%; justify-content: flex-end; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="feed">
+    <div class="feed-inner">
+      <p class="hint-top">使用麦克风经 WebSocket（<code>/asr/api/v1/stream</code>）实时推流到服务端识别；停止通话后会返回识别结果。整文件转写请使用<a href="/offline">离线页</a>。</p>
+      <div class="transcript-list" id="list"></div>
+    </div>
+  </div>
+</div>
+
+<div class="dock-wrap">
+  <div class="dock">
+    <div class="dock-top">
+      <button type="button" class="left" id="btnHotword" title="热词优化">
+        <span class="kw-icon">词</span>
+        <span>热词优化</span>
+      </button>
+      <button type="button" class="right" id="btnSettings" title="设置">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.31-.02-.63-.06-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+        <span>设置</span>
+      </button>
+    </div>
+    <div class="dock-bottom">
+      <div class="left-cluster">
+        <div class="wave idle" id="wave" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <span class="session-timer" id="tCurrent">00:00:00</span>
+      </div>
+      <div class="duration-pill">
+        <span class="label">我的时长：</span>
+        <span class="value" id="tTotal">00:00:00</span>
+      </div>
+      <div class="dock-actions">
+        <button type="button" class="btn-icon btn-pause" id="btnPause" title="暂停推流" aria-label="暂停">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+        </button>
+        <button type="button" class="btn-icon btn-stop" id="btnStop" title="停止并触发识别" aria-label="停止">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M12 2v6"/>
+            <path d="M16.24 7.76a6 6 0 1 1-8.48 0"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div class="dock-extra">
+      <button type="button" class="btn-primary" id="btnStart">开始实时转录</button>
+      <button type="button" class="btn-secondary" id="btnEnd" disabled>结束并识别</button>
+      <span class="status-line" id="status">就绪（需浏览器授权麦克风）</span>
+    </div>
+    <p class="footer-link"><span id="wsHint"></span> · <a href="/health">健康检查</a></p>
+  </div>
+</div>
+
+<script>
+(function () {
+  var $list = document.getElementById('list');
+  var $status = document.getElementById('status');
+  var $wave = document.getElementById('wave');
+  var $tCurrent = document.getElementById('tCurrent');
+  var $tTotal = document.getElementById('tTotal');
+  var $btnPause = document.getElementById('btnPause');
+  var $btnStop = document.getElementById('btnStop');
+  var $btnStart = document.getElementById('btnStart');
+  var $btnEnd = document.getElementById('btnEnd');
+  var wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  var wsURL = wsProto + '//' + location.host + '/asr/api/v1/stream';
+  document.getElementById('wsHint').textContent = 'WS ' + wsURL;
+
+  var ws = null;
+  var mediaStream = null;
+  var audioCtx = null;
+  var scriptNode = null;
+  var muteGain = null;
+  var sessionStart = 0;
+  var elapsedTimer = null;
+  var pauseSend = false;
+  var endingSession = false;
+  var micName = 'speaker_0';
+  var inputSampleRate = 48000;
+
+  function setStatus(msg, isErr) {
+    $status.textContent = msg;
+    $status.className = 'status-line' + (isErr ? ' err' : '');
+  }
+
+  function formatHMSFromMs(ms) {
+    ms = Math.max(0, ms | 0);
+    var s = Math.floor(ms / 1000);
+    var h = Math.floor(s / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    var sec = s % 60;
+    function z(n) { return (n < 10 ? '0' : '') + n; }
+    return z(h) + ':' + z(m) + ':' + z(sec);
+  }
+
+  function setWave(active) {
+    $wave.className = 'wave' + (active ? '' : ' idle');
+  }
+
+  function tickSession() {
+    if (!sessionStart) return;
+    var ms = Date.now() - sessionStart;
+    var s = formatHMSFromMs(ms);
+    $tCurrent.textContent = s;
+    $tTotal.textContent = s;
+  }
+
+  function startSessionClock() {
+    stopSessionClock();
+    sessionStart = Date.now();
+    elapsedTimer = setInterval(tickSession, 500);
+    tickSession();
+  }
+
+  function stopSessionClock() {
+    sessionStart = 0;
+    if (elapsedTimer) {
+      clearInterval(elapsedTimer);
+      elapsedTimer = null;
+    }
+    $tCurrent.textContent = '00:00:00';
+    $tTotal.textContent = '00:00:00';
+  }
+
+  function iconSVG() {
+    return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>';
+  }
+
+  function escapeHtml(s) {
+    var d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  function appendSegment(name, beginMs, text) {
+    var speaker = name || 'speaker_0';
+    var seg = document.createElement('div');
+    seg.className = 'segment';
+    var head = document.createElement('div');
+    head.className = 'segment-header';
+    head.innerHTML = iconSVG() +
+      '<span class="name">' + escapeHtml(speaker) + '</span>' +
+      '<span class="time">' + formatHMSFromMs(beginMs) + '</span>';
+    var bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.textContent = text || '';
+    seg.appendChild(head);
+    seg.appendChild(bubble);
+    $list.appendChild(seg);
+    seg.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  /** float32 mono 重采样到 16kHz（线性插值） */
+  function downsampleFloat32(input, inRate, outRate) {
+    if (inRate === outRate) return input;
+    var ratio = inRate / outRate;
+    var outLen = Math.floor(input.length / ratio);
+    if (outLen < 1) return new Float32Array(0);
+    var out = new Float32Array(outLen);
+    for (var i = 0; i < outLen; i++) {
+      var x = i * ratio;
+      var j = Math.floor(x);
+      var f = x - j;
+      var a = input[j] || 0;
+      var b = input[j + 1] !== undefined ? input[j + 1] : a;
+      out[i] = a * (1 - f) + b * f;
+    }
+    return out;
+  }
+
+  function floatTo16LEPCM(floats) {
+    var buf = new ArrayBuffer(floats.length * 2);
+    var v = new DataView(buf);
+    for (var i = 0; i < floats.length; i++) {
+      var s = Math.max(-1, Math.min(1, floats[i]));
+      v.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    }
+    return buf;
+  }
+
+  /** 断开 ScriptProcessor / AudioContext / 麦克风，不关闭 WebSocket。 */
+  function disconnectAudioGraph() {
+    if (scriptNode) {
+      try { scriptNode.disconnect(); } catch (e) {}
+      scriptNode = null;
+    }
+    if (muteGain) {
+      try { muteGain.disconnect(); } catch (e) {}
+      muteGain = null;
+    }
+    if (audioCtx) {
+      try { audioCtx.close(); } catch (e) {}
+      audioCtx = null;
+    }
+    if (mediaStream) {
+      mediaStream.getTracks().forEach(function (t) { t.stop(); });
+      mediaStream = null;
+    }
+  }
+
+  /** 结束识别第一步：立即停止采音与上行，不再发送 PCM。 */
+  function stopAudioCaptureOnly() {
+    pauseSend = true;
+    disconnectAudioGraph();
+    setWave(false);
+  }
+
+  function cleanupAudio() {
+    pauseSend = false;
+    disconnectAudioGraph();
+  }
+
+  function cleanupWS() {
+    endingSession = false;
+    cleanupAudio();
+    if (ws) {
+      if (ws.readyState === 1) {
+        try { ws.close(); } catch (e) {}
+      }
+      ws = null;
+    }
+    setWave(false);
+    $btnStart.disabled = false;
+    $btnEnd.disabled = true;
+  }
+
+  function setupAudioPipeline() {
+    var src = audioCtx.createMediaStreamSource(mediaStream);
+    scriptNode = audioCtx.createScriptProcessor(4096, 1, 1);
+    scriptNode.onaudioprocess = function (e) {
+      if (!ws || ws.readyState !== 1 || pauseSend) return;
+      var input = e.inputBuffer.getChannelData(0);
+      var pcm = downsampleFloat32(input, inputSampleRate, 16000);
+      if (pcm.length === 0) return;
+      ws.send(floatTo16LEPCM(pcm));
+    };
+    muteGain = audioCtx.createGain();
+    muteGain.gain.value = 0;
+    src.connect(scriptNode);
+    scriptNode.connect(muteGain);
+    muteGain.connect(audioCtx.destination);
+  }
+
+  $btnStart.addEventListener('click', function () {
+    if (ws) return;
+    setStatus('连接服务器…', false);
+    $list.innerHTML = '';
+    ws = new WebSocket(wsURL);
+    ws.binaryType = 'arraybuffer';
+
+    ws.onopen = function () {
+      ws.send(JSON.stringify({
+        type: 1100,
+        samplerate: 16000,
+        micName: micName,
+        bit: 16,
+        audioType: 'pcm'
+      }));
+    };
+
+    ws.onmessage = function (ev) {
+      if (typeof ev.data !== 'string') return;
+      var o;
+      try { o = JSON.parse(ev.data); } catch (e) { return; }
+      if (o.code === 2100) {
+        setStatus('已连接，请求麦克风…', false);
+        navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true }, video: false })
+          .then(function (stream) {
+            mediaStream = stream;
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            inputSampleRate = audioCtx.sampleRate || 48000;
+            setupAudioPipeline();
+            startSessionClock();
+            setWave(true);
+            setStatus('正在聆听…点击「结束并识别」后等待识别结果', false);
+            $btnStart.disabled = true;
+            $btnEnd.disabled = false;
+          })
+          .catch(function (err) {
+            setStatus('麦克风不可用: ' + (err.message || err), true);
+            cleanupWS();
+            stopSessionClock();
+          });
+      } else if (o.code === 2101) {
+        setStatus(o.msg || '鉴权失败', true);
+        cleanupWS();
+        stopSessionClock();
+      } else if (o.code === 2300) {
+        appendSegment(o.name, o.begin_time, o.text);
+        if (endingSession) {
+          setStatus('缓存已识别，等待服务端关闭连接…', false);
+        } else {
+          setStatus('聆听中…（点「结束并识别」停止会话）', false);
+        }
+      } else if (o.code === 2301) {
+        endingSession = false;
+        setStatus(o.msg || '识别失败', true);
+        cleanupWS();
+        stopSessionClock();
+      }
+    };
+
+    ws.onerror = function () {
+      setStatus('WebSocket 错误', true);
+    };
+
+    ws.onclose = function () {
+      if (endingSession) {
+        setStatus('识别完成，连接已关闭', false);
+        endingSession = false;
+      } else if ($btnStart.disabled && $btnEnd.disabled === false) {
+        setStatus('连接已断开', false);
+      }
+      cleanupAudio();
+      ws = null;
+      setWave(false);
+      $btnStart.disabled = false;
+      $btnEnd.disabled = true;
+      stopSessionClock();
+    };
+  });
+
+  $btnEnd.addEventListener('click', function () {
+    if (!ws || ws.readyState !== 1 || $btnEnd.disabled) {
+      return;
+    }
+    endingSession = true;
+    $btnEnd.disabled = true;
+    setStatus('已停止采音，正在识别服务端缓存…', false);
+    stopAudioCaptureOnly();
+    try {
+      ws.send(JSON.stringify({ type: 1102 }));
+    } catch (e) {
+      endingSession = false;
+      try { ws.close(); } catch (e2) {}
+      cleanupWS();
+      stopSessionClock();
+    }
+  });
+
+  $btnStop.addEventListener('click', function () {
+    $btnEnd.click();
+  });
+
+  $btnPause.addEventListener('click', function () {
+    pauseSend = !pauseSend;
+    $btnPause.style.opacity = pauseSend ? '0.65' : '1';
+  });
+
+  document.getElementById('btnHotword').addEventListener('click', function () {
+    alert('热词优化：见配置文件 hotwords 与 API 扩展（占位）。');
+  });
+  document.getElementById('btnSettings').addEventListener('click', function () {
+    alert('设置：占位。请在 config.yml 中调整服务与模型。');
+  });
+})();
+</script>
+</body>
+</html>
