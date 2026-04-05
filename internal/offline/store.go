@@ -115,6 +115,7 @@ func (s *Store) SaveUpload(fileHeader *multipart.FileHeader) (string, error) {
 
 // inferFormat 返回与 internal/audio.Processor.Decode 一致的格式关键字：
 // wav/pcm 走内建解析；其余需 ffmpeg.enabled，且 -f 使用 FFmpeg 输入 demuxer 名称。
+// 视频容器仅抽取音轨（见 Processor.decodeFFmpegFromPath 的 -vn）。
 func inferFormat(ext string) string {
 	switch strings.ToLower(ext) {
 	case ".wav", ".wave":
@@ -123,8 +124,8 @@ func inferFormat(ext string) string {
 		return "pcm"
 	case ".mp3":
 		return "mp3"
-	// QuickTime / ISO BMFF（m4a、mp4 等）在 FFmpeg 中 demuxer 名为 mov
-	case ".m4a", ".mp4", ".m4b", ".3gp", ".3g2":
+	// QuickTime / ISO BMFF（m4a、mp4、mov 等）在 FFmpeg 中 demuxer 名为 mov
+	case ".m4a", ".mp4", ".m4b", ".mov", ".3gp", ".3g2":
 		return "mov"
 	case ".aac":
 		return "aac"
@@ -132,6 +133,21 @@ func inferFormat(ext string) string {
 		return "ogg"
 	case ".flac":
 		return "flac"
+	// 常见视频容器：demuxer 名与 FFmpeg -f 一致
+	case ".mkv", ".mka":
+		return "matroska"
+	case ".webm":
+		return "webm"
+	case ".avi":
+		return "avi"
+	case ".flv", ".f4v":
+		return "flv"
+	case ".wmv", ".asf":
+		return "asf"
+	case ".mpeg", ".mpg", ".mpe", ".vob":
+		return "mpeg"
+	case ".ts", ".m2ts", ".mts":
+		return "mpegts"
 	default:
 		return ""
 	}

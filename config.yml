@@ -78,7 +78,8 @@ audio:
   # 离线 VAD 切段后并行 ASR 的并发数；0 表示 max(1, CPU核数/2)，且不超过 model.num_workers 对应的引擎池大小
   offline_segment_concurrency: 0
   max_file_size: 104857600
-  supported_formats: ["wav", "pcm", "mp3", "m4a", "aac", "ogg", "flac", "opus"]
+  # 离线上传扩展名见 internal/offline/store.go inferFormat；含常见视频容器（FFmpeg 抽音轨转 16k mono PCM）
+  supported_formats: ["wav", "pcm", "mp3", "m4a", "aac", "ogg", "flac", "opus", "mp4", "mov", "mkv", "webm", "avi", "flv", "wmv", "mpeg", "ts"]
   default_format: "pcm"
   ffmpeg:
     enabled: true

@@ -4,7 +4,7 @@
 
 ## 功能概览
 
-- **离线 ASR**：上传音频 → 异步任务 → 轮询结果（VAD 切段、标点、可选说话人区分、热词等）
+- **离线 ASR**：上传音频或常见视频（抽取音轨）→ 异步任务 → 轮询结果（VAD 切段、标点、可选说话人区分、热词等）
 - **实时流式**：`WebSocket` 连续识别（VAD 切段、多段结果推送）
 - **可选测试页**：浏览器演示（需在配置中开启）
 
@@ -14,7 +14,7 @@
 |------|------|
 | Go | [`go.mod`](go.mod) 中声明的版本（当前为 1.25+） |
 | ONNX Runtime | 与 [`github.com/yalue/onnxruntime_go`](https://github.com/yalue/onnxruntime_go) 所用版本匹配的动态库 |
-| FFmpeg（可选） | 离线支持 mp3、m4a 等格式时需本机可用 `ffmpeg`（见 `config.yml` 中 `audio.ffmpeg`） |
+| FFmpeg（可选） | 离线将 **压缩音频**（mp3、m4a、aac 等）与 **视频容器**（mp4、mov、mkv、webm、avi、flv、wmv、mpeg、ts 等）转为 16 kHz 单声道 PCM 时需本机可用 `ffmpeg`；视频仅抽取**第一条音轨**（见 `config.yml` 中 `audio.ffmpeg` 与 `internal/offline/store.go` 的扩展名推断） |
 
 ## 快速开始
 
@@ -72,7 +72,7 @@ go build -o asr-server .
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | `GET` | `/health` | 健康检查 |
-| `POST` | `/asr/api/v1/file/upload` | 上传音频文件，返回 `audioId` |
+| `POST` | `/asr/api/v1/file/upload` | 上传音频或视频文件（文件名须带服务端识别的扩展名），返回 `audioId` |
 | `POST` | `/asr/api/v1/file/startAsr` | 根据 `audioId` 启动转写任务 |
 | `POST` | `/asr/api/v1/file/asrResult` | 按 `taskId` 轮询单任务结果 |
 | `POST` | `/asr/api/v1/file/asrResults` | 批量查询任务结果 |

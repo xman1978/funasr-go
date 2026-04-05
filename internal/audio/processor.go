@@ -70,7 +70,8 @@ func (p *Processor) Decode(data []byte, format string) ([]float32, *Info, error)
 	}
 }
 
-// DecodeFile 从磁盘路径解码。FFmpeg 走「-i 文件路径」以对 MP4/M4A 等需随机读索引的容器正确解析整段音频。
+// DecodeFile 从磁盘路径解码。FFmpeg 走「-i 文件路径」以对 MP4/MKV 等需随机读索引的容器正确解析整段音频；
+// 视频容器仅抽取第一条音轨（-vn 禁用视频输出）。
 func (p *Processor) DecodeFile(path string, format string) ([]float32, *Info, error) {
 	format = strings.ToLower(format)
 	switch format {
@@ -187,6 +188,7 @@ func (p *Processor) decodeViaFFmpeg(ctx context.Context, data []byte, inFormat s
 		"-hide_banner", "-loglevel", "error",
 		"-f", inFormat,
 		"-i", "pipe:0",
+		"-vn",
 		"-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", "16000",
 		"pipe:1",
 	)
@@ -216,7 +218,7 @@ func (p *Processor) decodeFFmpegFromPath(ctx context.Context, path string, inFor
 	if inFormat != "" && inFormat != "wav" && inFormat != "pcm" {
 		args = append(args, "-f", inFormat)
 	}
-	args = append(args, "-i", path,
+	args = append(args, "-i", path, "-vn",
 		"-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", "16000",
 		"pipe:1",
 	)

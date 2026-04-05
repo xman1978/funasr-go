@@ -67,7 +67,7 @@ func (o *Offline) Close() error {
 	return errors.Join(errs...)
 }
 
-// TranscribeAudioPath 从磁盘路径读取音频；format 为 "wav"|"pcm" 或 FFmpeg 容器名（如 mp3、mov）。
+// TranscribeAudioPath 从磁盘路径读取音频；format 为 "wav"|"pcm" 或 FFmpeg demuxer 名（如 mp3、mov、matroska、mpegts）。
 func (o *Offline) TranscribeAudioPath(ctx context.Context, path, format string) ([]AsrText, error) {
 	if o.pool == nil {
 		return nil, fmt.Errorf("engine pool not ready")

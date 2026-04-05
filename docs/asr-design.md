@@ -852,13 +852,15 @@ func (p *AudioProcessor) DecodeWAV(data []byte) ([]float32, *AudioInfo, error) {
 
 对 **MP3、AAC、M4A、OGG、FLAC、Opus** 等压缩或封装格式，以及 **WAV 内非 PCM 编码**（如 ADPCM）等场景，**统一调用本机 `ffmpeg` 可执行文件** 将输入转为管线所需的标准 PCM，再进入后续 `Resample` / `Validate`（若 ffmpeg 已直接输出 16 kHz 单声道 s16le，可跳过重复重采样）。
 
+对 **常见视频容器**（如 MP4/MOV/MKV/WebM/AVI/FLV/WMV/MPEG 广播流等），同样经 FFmpeg **解复用并仅抽取音轨**（实现上在 `-i` 之后使用 **`-vn`** 禁用视频输出，避免对画面编码），再输出 **s16le、单声道、16000 Hz**。与 **MP4/M4A** 等需读索引的容器一样，**离线解码优先使用磁盘路径 `ffmpeg -i <path>`**，避免对整段媒体通过 stdin 喂入导致无法 seek、时长异常等问题（见 `AudioProcessor.Decode` / `DecodeFile` 注释）。
+
 **策略**
 
 
 | 路径            | 说明                                                                                                                                       |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | **原生解码**      | **WAV（PCM/常见整型与 float）**、**裸 PCM** 仍由进程内 Go 代码解析，避免子进程开销与依赖。                                                                             |
-| **FFmpeg 转码** | 不在上述范围或原生解码失败时，将上传字节写入 **stdin** 或临时文件，由 ffmpeg 输出 **raw s16le、单声道、16000 Hz** 到 **stdout**（或临时文件），再转为 `[]float32` 进入 `FeatureExtractor`。 |
+| **FFmpeg 转码** | 不在上述范围或原生解码失败时，将上传字节写入 **stdin** 或临时文件，由 ffmpeg 输出 **raw s16le、单声道、16000 Hz** 到 **stdout**（或临时文件），再转为 `[]float32` 进入 `FeatureExtractor`。视频/需索引的容器在离线任务中 **以临时文件路径 `-i`** 解码；仅音轨的内存路径仍可用 stdin，但不宜用于 moov 在尾部的 MP4 等。 |
 | **禁用**        | `audio.ffmpeg.enabled: false` 时仅允许原生支持的格式，否则返回 **40001**（格式不支持）。                                                                         |
 
 
@@ -872,10 +874,10 @@ func (p *AudioProcessor) DecodeWAV(data []byte) ([]float32, *AudioInfo, error) {
 **典型输出目标（实现参考）**
 
 ```
--f s16le -acodec pcm_s16le -ac 1 -ar 16000 -
+-i <path> -vn -f s16le -acodec pcm_s16le -ac 1 -ar 16000 -
 ```
 
-（具体 `-i` 与管道形式以实现为准，需与 `ffmpeg` 版本兼容。）
+（`-vn` 仅输出音频；具体 `-i` 与管道形式以实现为准，需与 `ffmpeg` 版本兼容。）
 
 ---
 
@@ -1721,6 +1723,7 @@ func (h *HotwordManager) GetScore(word string) float32
 | **PCM (推荐)** | 原始 PCM 数据，int16/float32，16kHz，单声道 | 无压缩，适合实时流                                       |
 | **WAV**      | PCM 封装，支持 8/16/24/32 bit          | 离线：进程内解析；非 PCM 编码见下                             |
 | **MP3**      | MPEG-1 Audio Layer III            | 离线：**经 FFmpeg 转 PCM**（§4.3）                     |
+| **视频容器**   | MP4/MOV/MKV/WebM/AVI/FLV/WMV/MPEG/TS 等 | 离线：**经 FFmpeg 抽音轨** 转 PCM（§4.3）；无音轨或扩展名未识别则失败 |
 | **其他**       | AAC/M4A/OGG/FLAC/Opus 等           | 离线：经 **FFmpeg** 统一转码；未部署 ffmpeg 且未启用则 **40001** |
 
 
@@ -1894,7 +1897,7 @@ type RecognizeResult struct {
 
 #### 6.1.1 `POST /asr/api/v1/file/upload`
 
-将音频文件上传到识别服务；支持 **FFmpeg 支持的格式**。
+将 **音频或视频** 文件上传到识别服务：服务端按 **原始文件名扩展名** 推断格式（实现上与 `AudioProcessor` / FFmpeg demuxer 对齐，例如 `.mp4`/`.mov` → `mov`，`.mkv` → `matroska`，`.ts` → `mpegts`）；**不在此列举的扩展名** 可能被拒绝。视频仅转写 **音轨**（第一条可用音频流），画面不参与识别。
 
 - **Content-Type**：`multipart/form-data`
 - **请求参数**
@@ -1902,7 +1905,7 @@ type RecognizeResult struct {
 
 | 名称     | 类型   | 说明   |
 | ------ | ---- | ---- |
-| `file` | file | 音频文件 |
+| `file` | file | 音频或视频文件（须带受支持的扩展名） |
 
 
 - **成功响应**（JSON）
@@ -2420,7 +2423,8 @@ model:
 audio:
   max_duration: 600s
   max_file_size: 104857600   # 100MB
-  supported_formats: ["wav", "pcm", "mp3", "m4a", "aac", "ogg", "flac", "opus"]
+  # 与实现：离线上传扩展名见 internal/offline/store.go inferFormat；含常见视频（FFmpeg 抽音轨）
+  supported_formats: ["wav", "pcm", "mp3", "m4a", "aac", "ogg", "flac", "opus", "mp4", "mov", "mkv", "webm", "avi", "flv", "wmv", "mpeg", "ts"]
   default_format: "pcm"      # 实时模式默认格式
   ffmpeg:
     enabled: true            # 是否允许通过 FFmpeg 做格式转换；false 时仅原生可解格式
