@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -42,6 +43,7 @@ const (
 	wsMinASRSamples  = 400
 	wsStreamHangover = 140 // ms；稳健优先，减少句内误切。
 	wsNoVADChunkSec  = 4   // 无 VAD 时按固定秒切块识别。
+	wsSilenceRMS     = 0.001
 )
 
 // segmentTask 异步识别：PCM 已拷贝，与环形缓冲解耦，便于说下一句时上句在后台跑完 ASR。
@@ -471,6 +473,15 @@ func streamFlush(
 			}
 			continue
 		}
+		// 防止客户端未开启麦克风却持续发送近零 PCM（会被 ASR 误识别成“没有”等字样并刷屏）。
+		// 对每个候选语音段做一次能量门控：静音段直接丢弃但仍推进缓冲游标。
+		if isSilentPCM(chunk) {
+			t := sg.EndMS * wsSampleRate / 1000
+			if t > trimTo {
+				trimTo = t
+			}
+			continue
+		}
 		beginAbs := *absMS + sg.StartMS
 		endAbs := *absMS + sg.EndMS
 		if err := enqueue(chunk, beginAbs, endAbs); err != nil {
@@ -502,6 +513,19 @@ func streamFlush(
 		*buf = (*buf)[:0]
 	}
 	return nil
+}
+
+func isSilentPCM(pcm []float32) bool {
+	if len(pcm) == 0 {
+		return true
+	}
+	var sum2 float64
+	for _, v := range pcm {
+		f := float64(v)
+		sum2 += f * f
+	}
+	rms := math.Sqrt(sum2 / float64(len(pcm)))
+	return rms < wsSilenceRMS
 }
 
 // runSegmentWorker 顺序处理切段：ASR/标点/规则 ITN 不阻塞 WebSocket 收包，便于说下一句时上句已出字。

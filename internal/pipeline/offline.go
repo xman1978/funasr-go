@@ -20,13 +20,13 @@ const sampleRate = 16000
 
 // Offline 离线管线：VAD 切段 → 每段 ASR → 标点 → 按句输出（起止时间、说话人）。
 type Offline struct {
-	log              *slog.Logger
-	pool             *engine.Pool
-	audio            *audio.Processor
-	punc             *text.PuncRestorer
-	ruleITN          *text.RuleITN
-	vad              *vad.FsmnVAD
-	spk              *speaker.Service
+	log                *slog.Logger
+	pool               *engine.Pool
+	audio              *audio.Processor
+	punc               *text.PuncRestorer
+	ruleITN            *text.RuleITN
+	vad                *vad.FsmnVAD
+	spk                *speaker.Service
 	asrChunkSamples    int // 单段 ASR 最长样本数（长 VAD 段内再切）
 	segmentConcurrency int // VAD 段并行 ASR 上限（与 engine pool 取小）
 }
@@ -113,6 +113,15 @@ func (o *Offline) transcribeFromPCM(ctx context.Context, pcm []float32) ([]AsrTe
 		vadSegs = vad.WholeUtterance(len(pcm), sampleRate)
 	}
 	if o.log != nil {
+		if o.vad == nil {
+			o.log.Debug("offline vad disabled (vad engine nil), using whole utterance", "segments", len(vadSegs))
+		} else if err != nil {
+			o.log.Debug("offline vad detect failed, fallback whole utterance", "segments", len(vadSegs))
+		} else {
+			o.log.Debug("offline vad detect ok", "segments", len(vadSegs))
+		}
+	}
+	if o.log != nil {
 		o.log.Info("pipeline: vad speech segments", "n", len(vadSegs))
 	}
 
@@ -130,6 +139,14 @@ func (o *Offline) transcribeFromPCM(ctx context.Context, pcm []float32) ([]AsrTe
 	works := make([]segWork, 0, len(vadSegs))
 	for _, sg := range vadSegs {
 		chunk := vad.SlicePCM(pcm, sampleRate, sg)
+		if o.log != nil {
+			o.log.Debug("offline vad segment",
+				"seg_ms", sg.EndMS-sg.StartMS,
+				"seg_begin_ms", sg.StartMS,
+				"seg_end_ms", sg.EndMS,
+				"seg_samples", len(chunk),
+			)
+		}
 		if len(chunk) < o.minSamples() {
 			continue
 		}
@@ -312,6 +329,9 @@ func (o *Offline) recognizeSegmentPCM(ctx context.Context, pcm []float32) (strin
 		max = 120 * sampleRate
 	}
 	if len(pcm) <= max {
+		if o.log != nil {
+			o.log.Debug("offline asr chunk", "chunk_samples", len(pcm), "chunk_ms", len(pcm)*1000/sampleRate, "sub_idx", 0, "sub_total", 1)
+		}
 		eng, err := o.pool.Get(ctx)
 		if err != nil {
 			return "", err
@@ -321,7 +341,8 @@ func (o *Offline) recognizeSegmentPCM(ctx context.Context, pcm []float32) (strin
 		return s, err
 	}
 	var b strings.Builder
-	for start := 0; start < len(pcm); start += max {
+	total := (len(pcm) + max - 1) / max
+	for start, idx := 0, 0; start < len(pcm); start, idx = start+max, idx+1 {
 		end := start + max
 		if end > len(pcm) {
 			end = len(pcm)
@@ -329,6 +350,9 @@ func (o *Offline) recognizeSegmentPCM(ctx context.Context, pcm []float32) (strin
 		sub := pcm[start:end]
 		if len(sub) < o.minSamples() {
 			continue
+		}
+		if o.log != nil {
+			o.log.Debug("offline asr chunk", "chunk_samples", len(sub), "chunk_ms", len(sub)*1000/sampleRate, "sub_idx", idx+1, "sub_total", total)
 		}
 		eng, err := o.pool.Get(ctx)
 		if err != nil {

@@ -72,6 +72,9 @@ func (c *Config) ResolvePaths(configDir string) error {
 	c.Model.Punc.Vocab = abs(c.Model.Punc.Vocab)
 	c.Model.Punc.ConfigYAML = abs(c.Model.Punc.ConfigYAML)
 	c.Model.Speaker.ONNX = abs(c.Model.Speaker.ONNX)
+	c.Audio.DataDir = abs(c.Audio.DataDir)
+	c.Audio.RawDir = abs(c.Audio.RawDir)       // compat
+	c.Audio.OutputDir = abs(c.Audio.OutputDir) // compat
 	c.Hotwords.File = abs(c.Hotwords.File)
 	c.Log.FilePath = abs(c.Log.FilePath)
 	return nil

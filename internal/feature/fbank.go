@@ -21,14 +21,14 @@ type FbankConfig struct {
 
 // FbankExtractor 对「已 ×32768 刻度」的波形提取 log-mel（与 FunASR C++ AcceptWaveform 前缩放一致，由调用方完成缩放）。
 type FbankExtractor struct {
-	cfg          FbankConfig
-	nMel         int
-	frameLen     int
-	frameShift   int
-	hamming      []float64
-	melWeights   [][]float64
-	fftSize      int
-	preemph      float64
+	cfg        FbankConfig
+	nMel       int
+	frameLen   int
+	frameShift int
+	hamming    []float64
+	melWeights [][]float64
+	fftSize    int
+	preemph    float64
 }
 
 // MinSamples 提取一帧所需最少采样点（帧长）。

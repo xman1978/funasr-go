@@ -10,13 +10,13 @@ import (
 // ParaformerYAML 仅解析离线 Paraformer 目录下 config.yaml 中与特征相关的字段。
 type ParaformerYAML struct {
 	FrontendConf struct {
-		Fs           int    `yaml:"fs"`
-		NMels        int    `yaml:"n_mels"`
-		FrameLength  int    `yaml:"frame_length"`
-		FrameShift   int    `yaml:"frame_shift"`
-		LFRM         int    `yaml:"lfr_m"`
-		LFRN         int    `yaml:"lfr_n"`
-		Window       string `yaml:"window"`
+		Fs          int    `yaml:"fs"`
+		NMels       int    `yaml:"n_mels"`
+		FrameLength int    `yaml:"frame_length"`
+		FrameShift  int    `yaml:"frame_shift"`
+		LFRM        int    `yaml:"lfr_m"`
+		LFRN        int    `yaml:"lfr_n"`
+		Window      string `yaml:"window"`
 	} `yaml:"frontend_conf"`
 }
 

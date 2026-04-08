@@ -269,10 +269,21 @@
 
   var objectUrl = null;
   var pollAborted = false;
+  var asrStartAt = 0;
 
   function setStatus(msg, isErr) {
     $status.textContent = msg;
     $status.className = 'status' + (isErr ? ' err' : '');
+  }
+
+  function formatCostMs(ms) {
+    ms = Math.max(0, ms || 0);
+    if (ms < 1000) return Math.round(ms) + 'ms';
+    if (ms < 60 * 1000) return (ms / 1000).toFixed(2) + 's';
+    var sec = Math.round(ms / 1000);
+    var m = Math.floor(sec / 60);
+    var s = sec % 60;
+    return m + 'm' + (s < 10 ? '0' : '') + s + 's';
   }
 
   function formatHMS(sec) {
@@ -455,7 +466,8 @@
       var j = await res.json();
       if (j.result === '0') return j.data || [];
       if (j.result === '-1') throw new Error(j.message || '识别失败');
-      setStatus('识别中… (' + (i + 1) + ')', false);
+      var cost = asrStartAt ? ('，已用时 ' + formatCostMs(performance.now() - asrStartAt)) : '';
+      setStatus('识别中… (' + (i + 1) + ')' + cost, false);
       await new Promise(function (r) { setTimeout(r, 500); });
     }
     throw new Error('轮询超时');
@@ -468,6 +480,7 @@
       return;
     }
     $btn.disabled = true;
+    asrStartAt = performance.now();
     try {
       setStatus('上传中…', false);
       var audioId = await upload(f);
@@ -475,7 +488,8 @@
       var taskId = await startAsr(audioId);
       setStatus('识别中…', false);
       var data = await pollResult(taskId);
-      setStatus('完成', false);
+      var costMs = performance.now() - asrStartAt;
+      setStatus('完成，用时 ' + formatCostMs(costMs), false);
       renderItems(data);
       updateProgress();
     } catch (e) {

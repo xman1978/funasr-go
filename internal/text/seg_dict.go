@@ -10,13 +10,13 @@ import (
 
 // SegDictTrie 前向最大匹配分词（纯 Go，对齐 jieba 词典格式；≠ CRF jieba 全功能）。
 type SegDictTrie struct {
-	root *segNode
+	root  *segNode
 	words int
 }
 
 type segNode struct {
-	term   bool
-	child  map[rune]*segNode
+	term  bool
+	child map[rune]*segNode
 }
 
 func newSegNode() *segNode {

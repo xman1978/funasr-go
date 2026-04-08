@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -218,6 +219,36 @@ func (p *Processor) decodeFFmpegFromPath(ctx context.Context, path string, inFor
 	if inFormat != "" && inFormat != "wav" && inFormat != "pcm" {
 		args = append(args, "-f", inFormat)
 	}
+	// 若配置了 output_dir，则同时落盘一份 16k mono PCM（s16le）便于排查与复用。
+	// 注意：该文件为原始 PCM（无 WAV 头），与 API 支持的 .pcm/.raw 一致。
+	if p.cfg != nil && strings.TrimSpace(p.cfg.OutputStoreDir()) != "" {
+		outDir := strings.TrimSpace(p.cfg.OutputStoreDir())
+		_ = os.MkdirAll(outDir, 0750)
+		base := filepath.Base(path)
+		stem := strings.TrimSuffix(base, filepath.Ext(base))
+		outPath := filepath.Join(outDir, stem+".pcm")
+		args2 := append([]string(nil), args...)
+		args2 = append(args2, "-y", "-i", path, "-vn",
+			"-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", "16000",
+			outPath,
+		)
+		cmd2 := exec.CommandContext(ctx, p.cfg.FFmpeg.Binary, args2...)
+		var errBuf2 bytes.Buffer
+		cmd2.Stderr = &errBuf2
+		if err := cmd2.Run(); err == nil {
+			data, rerr := os.ReadFile(outPath)
+			if rerr == nil {
+				pcm, _, derr := decodeRawPCM16LEMono(data, 16000)
+				if derr == nil {
+					return pcm, nil
+				}
+			}
+			// 若读取/解码失败，则回退走 pipe 方式（保持兼容性）
+		} else if p.log != nil {
+			p.log.Warn("ffmpeg file output failed, fallback to pipe", "path", path, "out", outPath, "err", err, "stderr", errBuf2.String())
+		}
+	}
+
 	args = append(args, "-i", path, "-vn",
 		"-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", "16000",
 		"pipe:1",

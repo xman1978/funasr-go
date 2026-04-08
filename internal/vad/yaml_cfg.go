@@ -11,35 +11,35 @@ import (
 // YAMLRoot FSMN VAD config.yaml（与 FunASR 目录一致）。
 type YAMLRoot struct {
 	FrontendConf struct {
-		Fs           int     `yaml:"fs"`
-		NMels        int     `yaml:"n_mels"`
-		FrameLength  int     `yaml:"frame_length"`
-		FrameShift   int     `yaml:"frame_shift"`
-		Lfrm         int     `yaml:"lfr_m"`
-		Lfrn         int     `yaml:"lfr_n"`
-		Window       string  `yaml:"window"`
-		Dither       float64 `yaml:"dither"`
+		Fs          int     `yaml:"fs"`
+		NMels       int     `yaml:"n_mels"`
+		FrameLength int     `yaml:"frame_length"`
+		FrameShift  int     `yaml:"frame_shift"`
+		Lfrm        int     `yaml:"lfr_m"`
+		Lfrn        int     `yaml:"lfr_n"`
+		Window      string  `yaml:"window"`
+		Dither      float64 `yaml:"dither"`
 	} `yaml:"frontend_conf"`
 	ModelConf struct {
 		// 省略时在后处理中默认 1（多句），与官方 model 目录 config 一致；显式写 0 为单句模式。
-		DetectMode           *int    `yaml:"detect_mode"`
-		MaxEndSilenceTime    int     `yaml:"max_end_silence_time"`
-		MaxStartSilenceTime  int     `yaml:"max_start_silence_time"`
-		MaxSingleSegment     int     `yaml:"max_single_segment_time"`
-		SpeechNoiseThres     float64 `yaml:"speech_noise_thres"`
-		FrameInMS            int     `yaml:"frame_in_ms"`
-		SilToSpeechThres     int     `yaml:"sil_to_speech_time_thres"`
-		SpeechToSilThres     int     `yaml:"speech_to_sil_time_thres"`
-		WindowSizeMS         int     `yaml:"window_size_ms"`
-		Speech2NoiseRatio    float64 `yaml:"speech_2_noise_ratio"`
-		DoExtend             int     `yaml:"do_extend"`
-		LookbackMSP          int     `yaml:"lookback_time_start_point"`
-		LookaheadMSP         int     `yaml:"lookahead_time_end_point"`
-		FePriorThres         float64 `yaml:"fe_prior_thres"`
-		SilPDFIDs            []int   `yaml:"sil_pdf_ids"`
-		SNRThres             float64 `yaml:"snr_thres"`
-		DecibelThres         float64 `yaml:"decibel_thres"`
-		NoiseFrameNumSNR     int     `yaml:"noise_frame_num_used_for_snr"`
+		DetectMode          *int    `yaml:"detect_mode"`
+		MaxEndSilenceTime   int     `yaml:"max_end_silence_time"`
+		MaxStartSilenceTime int     `yaml:"max_start_silence_time"`
+		MaxSingleSegment    int     `yaml:"max_single_segment_time"`
+		SpeechNoiseThres    float64 `yaml:"speech_noise_thres"`
+		FrameInMS           int     `yaml:"frame_in_ms"`
+		SilToSpeechThres    int     `yaml:"sil_to_speech_time_thres"`
+		SpeechToSilThres    int     `yaml:"speech_to_sil_time_thres"`
+		WindowSizeMS        int     `yaml:"window_size_ms"`
+		Speech2NoiseRatio   float64 `yaml:"speech_2_noise_ratio"`
+		DoExtend            int     `yaml:"do_extend"`
+		LookbackMSP         int     `yaml:"lookback_time_start_point"`
+		LookaheadMSP        int     `yaml:"lookahead_time_end_point"`
+		FePriorThres        float64 `yaml:"fe_prior_thres"`
+		SilPDFIDs           []int   `yaml:"sil_pdf_ids"`
+		SNRThres            float64 `yaml:"snr_thres"`
+		DecibelThres        float64 `yaml:"decibel_thres"`
+		NoiseFrameNumSNR    int     `yaml:"noise_frame_num_used_for_snr"`
 	} `yaml:"model_conf"`
 }
 

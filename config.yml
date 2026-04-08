@@ -53,7 +53,7 @@ model:
     # frame_length_ms: 25
     # frame_shift_ms: 10
     # fft_size: 512
-  num_workers: 0
+  num_workers: 4
   execution_provider: "cpu"
   intra_op_threads: 4
   inter_op_threads: 1
@@ -69,8 +69,10 @@ model:
     window: "hamming"
 
 audio:
-  # 离线长音频（如 20min+）；过小会在解码成功后因超长被拒绝
-  max_duration: 3600s
+  # 离线：文件存储根目录（上传原始文件 -> data_dir/raw；FFmpeg 转换输出 -> data_dir/output）
+  data_dir: "data"
+  # 离线长音频（如 180 min+）；过小会在解码成功后因超长被拒绝
+  max_duration: 10800s
   # Paraformer 单次推理最长秒数（VAD 段更长时在段内再切块拼接）；过小易超时，过大易占内存
   offline_asr_chunk_sec: 120
   # 单任务转写总超时（须大于「音频时长/块长×单次 ASR」量级）；默认 3h
@@ -105,7 +107,7 @@ stream:
 vad:
   threshold: 0.5
   min_speech_ms: 250
-  min_silence_ms: 500
+  min_silence_ms: 100
   max_speech_ms: 30000
 
 hotwords:

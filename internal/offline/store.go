@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"funasr-go/internal/config"
 	"funasr-go/internal/pipeline"
 )
 
@@ -56,8 +57,13 @@ type audioRec struct {
 	uploaded time.Time
 }
 
-func NewStore(log *slog.Logger) (*Store, error) {
-	dir := filepath.Join(os.TempDir(), "funasr-go-uploads")
+func NewStore(log *slog.Logger, cfg *config.AudioConfig) (*Store, error) {
+	dir := ""
+	if cfg != nil && strings.TrimSpace(cfg.RawStoreDir()) != "" {
+		dir = strings.TrimSpace(cfg.RawStoreDir())
+	} else {
+		dir = filepath.Join(os.TempDir(), "funasr-go-uploads")
+	}
 	if err := os.MkdirAll(dir, 0750); err != nil {
 		return nil, err
 	}

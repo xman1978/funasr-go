@@ -1,6 +1,9 @@
 package config
 
-import "runtime"
+import (
+	"path/filepath"
+	"runtime"
+)
 
 // Config 与 docs/asr-design.md §7 对齐；部分路径字段在加载后由 Resolve 写为绝对路径。
 type Config struct {
@@ -81,7 +84,7 @@ type RuleITNConfig struct {
 
 // SpeakerModelPaths 说话人区分（声纹嵌入 + 在线聚类），对齐 AsrText.vprName。
 type SpeakerModelPaths struct {
-	Enabled bool `yaml:"enabled"`
+	Enabled bool   `yaml:"enabled"`
 	ONNX    string `yaml:"onnx"`
 	// SimilarityThreshold 余弦相似度阈值（同一人），默认 0.72。
 	SimilarityThreshold float64 `yaml:"similarity_threshold"`
@@ -110,6 +113,13 @@ type FeatureConfig struct {
 }
 
 type AudioConfig struct {
+	// DataDir 离线转写数据落盘根目录（例如 data/）。
+	// 上传原始文件固定落到 data_dir/raw；FFmpeg 转换后的 16k PCM 固定落到 data_dir/output。
+	DataDir string `yaml:"data_dir"`
+	// RawDir 离线转写上传的原始文件保存目录（例如 data/raw）。
+	RawDir string `yaml:"raw_dir"`
+	// OutputDir 对需要 FFmpeg 的格式，转换后的 16kHz mono s16le PCM 文件输出目录（例如 data/output）。
+	OutputDir        string       `yaml:"output_dir"`
 	MaxDuration      Duration     `yaml:"max_duration"`
 	MaxFileSize      int64        `yaml:"max_file_size"`
 	SupportedFormats []string     `yaml:"supported_formats"`
@@ -121,6 +131,26 @@ type AudioConfig struct {
 	OfflineTaskTimeout Duration `yaml:"offline_task_timeout"`
 	// OfflineSegmentConcurrency 离线 VAD 切段后并行 ASR 的并发上限（goroutine 数）；0 表示 max(1, CPU核数/2)。
 	OfflineSegmentConcurrency int `yaml:"offline_segment_concurrency"`
+}
+
+func (a *AudioConfig) RawStoreDir() string {
+	if a == nil {
+		return ""
+	}
+	if a.DataDir != "" {
+		return filepath.Join(a.DataDir, "raw")
+	}
+	return a.RawDir
+}
+
+func (a *AudioConfig) OutputStoreDir() string {
+	if a == nil {
+		return ""
+	}
+	if a.DataDir != "" {
+		return filepath.Join(a.DataDir, "output")
+	}
+	return a.OutputDir
 }
 
 // ResolvedOfflineSegmentConcurrency 返回离线切段并行度；配置为 0 或未设置时用 max(1, runtime.NumCPU()/2)。

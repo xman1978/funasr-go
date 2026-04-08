@@ -45,13 +45,13 @@ type e2eSegBuf struct {
 }
 
 type windowDet struct {
-	winSizeFrame      int
-	winSum            int
-	winState          []int
-	curWinPos         int
-	preState          e2eFrameState
-	sil2SpeechThresh  int
-	speech2SilThresh  int
+	winSizeFrame     int
+	winSum           int
+	winState         []int
+	curWinPos        int
+	preState         e2eFrameState
+	sil2SpeechThresh int
+	speech2SilThresh int
 }
 
 func newWindowDet(windowSizeMs, silToSpeechMs, speechToSilMs, frameSizeMs int) *windowDet {
@@ -128,16 +128,16 @@ type e2eOffline struct {
 	doExtend               bool
 	lookbackMS             int
 	lookaheadMS            int
-	silPDF  []int
-	windows *windowDet
+	silPDF                 []int
+	windows                *windowDet
 	vadState               e2eVadState
 	continuousSilFrameCnt  int
 	latestSpeechFrame      int
 	lastSilFrame           int
 	confirmedStart         int
 	confirmedEnd           int
-	numEndDetected int
-	outBuf         []e2eSegBuf
+	numEndDetected         int
+	outBuf                 []e2eSegBuf
 	maxEndSilFrameCntThres int // ms，与 C++ max_end_sil_frame_cnt_thresh 一致
 }
 
@@ -196,8 +196,8 @@ func newE2EOffline(y *YAMLRoot) *e2eOffline {
 		doExtend:               m.DoExtend != 0,
 		lookbackMS:             lb,
 		lookaheadMS:            la,
-		silPDF:  silPDF,
-		windows: newWindowDet(wsz, m.SilToSpeechThres, m.SpeechToSilThres, fim),
+		silPDF:                 silPDF,
+		windows:                newWindowDet(wsz, m.SilToSpeechThres, m.SpeechToSilThres, fim),
 		vadState:               e2eStartNotDetected,
 		lastSilFrame:           -1,
 		confirmedStart:         -1,

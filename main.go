@@ -27,8 +27,8 @@ import (
 	"funasr-go/internal/pipeline"
 	"funasr-go/internal/server"
 	"funasr-go/internal/speaker"
-	"funasr-go/internal/vad"
 	"funasr-go/internal/text"
+	"funasr-go/internal/vad"
 
 	ort "github.com/yalue/onnxruntime_go"
 )
@@ -90,14 +90,14 @@ func pickONNXLibInDir(dir string) string {
 	var names string
 	switch runtime.GOOS {
 	case "windows":
-		names = "onnxruntime-win-x64.dll"
+		names = "onnxruntime-win-amd64.dll"
 	case "darwin":
 		names = "libonnxruntime-macos-arm64.dylib"
 	case "linux":
 		if strings.Contains(runtime.GOARCH, "aarch64") {
-			names = "onnxruntime-linux-aarch64.so"
+			names = "libonnxruntime-linux-aarch64.a"
 		} else if strings.Contains(runtime.GOARCH, "amd64") {
-			names = "onnxruntime-linux-x64.so"
+			names = "libonnxruntime-linux-amd64.a"
 		} else {
 			return ""
 		}
@@ -202,7 +202,7 @@ func main() {
 		}
 	}
 
-	st, serr := offline.NewStore(log)
+	st, serr := offline.NewStore(log, &cfg.Audio)
 	if serr != nil {
 		log.Error("offline store", "err", serr)
 	} else {

@@ -3,3 +3,5 @@ cmd/
 bin/
 logs/
 dist/
+data/
+onnxruntime/
