@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -32,9 +33,11 @@ func (r *RuleITN) Normalize(s string) string {
 	}
 	s = normalizeDates(s)
 	s = normalizeMoney(s)
+	s = normalizePercents(s)
 	s = normalizeDecimals(s)
 	s = normalizePhone(s, r.phoneMinDigits)
 	s = normalizeWanYiNumbers(s)
+	s = normalizeMetricUnits(s)
 	return s
 }
 
@@ -290,6 +293,40 @@ func trimFloatMoney(f float64) string {
 	return s
 }
 
+// parseChineseDecimalString 解析中文整数或「整数点逐位小数」（如 十二点三四、一百点五）。
+func parseChineseDecimalString(s string) (float64, bool) {
+	s = strings.TrimSpace(replaceTwo(s))
+	if s == "" {
+		return 0, false
+	}
+	if i := strings.Index(s, "点"); i >= 0 {
+		left, right := s[:i], s[i+utf8.RuneLen('点'):]
+		ip, ok := chineseToInt(replaceTwo(left))
+		if !ok {
+			return 0, false
+		}
+		right = replaceTwo(right)
+		var dec strings.Builder
+		for _, r := range right {
+			d, ok := digitRunes[r]
+			if !ok {
+				return 0, false
+			}
+			dec.WriteByte(byte('0' + d))
+		}
+		if dec.Len() == 0 {
+			return 0, false
+		}
+		f, err := strconv.ParseFloat(fmt.Sprintf("%d.%s", ip, dec.String()), 64)
+		return f, err == nil
+	}
+	v, ok := chineseToInt(s)
+	if !ok {
+		return 0, false
+	}
+	return float64(v), true
+}
+
 // --- 小数：十二点三四 → 12.34；一点二三 → 1.23 ---
 
 var reDecimal = regexp.MustCompile(`([零一二三四五六七八九十百千万亿两]+)点([零一二三四五六七八九〇两]+)`)
@@ -300,30 +337,132 @@ func normalizeDecimals(s string) string {
 		if sub == nil {
 			return m
 		}
-		ip, ok1 := chineseToInt(replaceTwo(sub[1]))
-		if !ok1 {
-			return m
-		}
-		frac := replaceTwo(sub[2])
-		var dec strings.Builder
-		for _, r := range frac {
-			if r == '两' {
-				r = '二'
-			}
-			d, ok := digitRunes[r]
-			if !ok {
-				return m
-			}
-			dec.WriteByte(byte('0' + d))
-		}
-		if dec.Len() == 0 {
-			return m
-		}
-		f, err := strconv.ParseFloat(fmt.Sprintf("%d.%s", ip, dec.String()), 64)
-		if err != nil {
+		f, ok := parseChineseDecimalString(sub[1] + "点" + sub[2])
+		if !ok {
 			return m
 		}
 		return trimFloatMoney(f)
+	})
+}
+
+// --- 百分比：百分之三十 → 30%；百分之三点一四 → 3.14% ---
+
+var rePercentZh = regexp.MustCompile(`百分之([零一二三四五六七八九十百千万亿两]+(?:点[零一二三四五六七八九〇两]+)?)`)
+
+func normalizePercents(s string) string {
+	return rePercentZh.ReplaceAllStringFunc(s, func(m string) string {
+		sub := rePercentZh.FindStringSubmatch(m)
+		if sub == nil {
+			return m
+		}
+		f, ok := parseChineseDecimalString(sub[1])
+		if !ok {
+			return m
+		}
+		return trimFloatMoney(f) + "%"
+	})
+}
+
+// --- 度量单位：中文读法 + 单位 → 阿拉伯数字 + 国际符号（对齐 sherpa-onnx zh_prep 常见 SI 单位，方向相反） ---
+
+// zhMetricUnits按中文单位字符串长度降序，避免「毫米」被拆成「毫」+「米」。
+var zhMetricUnits = []struct{ zh, sym string }{
+	{"千瓦时", "kWh"},
+	{"平方毫米", "mm²"},
+	{"平方厘米", "cm²"},
+	{"平方千米", "km²"},
+	{"平方米", "m²"},
+	{"华氏度", "°F"},
+	{"摄氏度", "℃"},
+	{"毫安时", "mAh"},
+	{"千赫兹", "kHz"},
+	{"兆赫兹", "MHz"},
+	{"吉赫兹", "GHz"},
+	{"千克力", "kgf"},
+	{"公里", "km"},
+	{"千克", "kg"},
+	{"公斤", "kg"},
+	{"毫克", "mg"},
+	{"千米", "km"},
+	{"厘米", "cm"},
+	{"毫米", "mm"},
+	{"毫升", "mL"},
+	{"瓦时", "Wh"},
+	{"赫兹", "Hz"},
+	{"千伏", "kV"},
+	{"千瓦", "kW"},
+	{"兆瓦", "MW"},
+	{"分贝", "dB"},
+	{"分钟", "min"},
+	{"毫秒", "ms"},
+	{"钟头", "h"},
+	{"小时", "h"},
+	{"秒钟", "s"},
+	{"克", "g"},
+	{"升", "L"},
+	{"米", "m"},
+	{"安", "A"},
+	{"伏", "V"},
+	{"瓦", "W"},
+	{"秒", "s"},
+	{"度", "°"},
+}
+
+var (
+	reMetricUnit  *regexp.Regexp
+	metricUnitSym map[string]string
+)
+
+func init() {
+	metricUnitSym = make(map[string]string, len(zhMetricUnits))
+	for _, u := range zhMetricUnits {
+		metricUnitSym[u.zh] = u.sym
+	}
+	units := make([]struct{ zh, sym string }, len(zhMetricUnits))
+	copy(units, zhMetricUnits)
+	sort.SliceStable(units, func(i, j int) bool {
+		ri, rj := []rune(units[i].zh), []rune(units[j].zh)
+		if len(ri) != len(rj) {
+			return len(ri) > len(rj)
+		}
+		return units[i].zh < units[j].zh
+	})
+	parts := make([]string, len(units))
+	for i := range units {
+		parts[i] = regexp.QuoteMeta(units[i].zh)
+	}
+	unitAlt := strings.Join(parts, "|")
+	num := `(?:(\d+(?:\.\d+)?)|([零一二三四五六七八九十百千万亿两]+(?:点[零一二三四五六七八九〇两]+)?))`
+	reMetricUnit = regexp.MustCompile(num + `(` + unitAlt + `)`)
+}
+
+func normalizeMetricUnits(s string) string {
+	if reMetricUnit == nil {
+		return s
+	}
+	return reMetricUnit.ReplaceAllStringFunc(s, func(m string) string {
+		sub := reMetricUnit.FindStringSubmatch(m)
+		if sub == nil {
+			return m
+		}
+		var numStr string
+		switch {
+		case sub[1] != "":
+			numStr = sub[1]
+		case sub[2] != "":
+			f, ok := parseChineseDecimalString(sub[2])
+			if !ok {
+				return m
+			}
+			numStr = trimFloatMoney(f)
+		default:
+			return m
+		}
+		sym, ok := metricUnitSym[sub[3]]
+		if !ok {
+			return m
+		}
+		return numStr + sym
 	})
 }
 
