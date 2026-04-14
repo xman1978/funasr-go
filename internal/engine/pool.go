@@ -4,80 +4,68 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"runtime"
-	"sync"
 
 	"funasr-go/internal/config"
+	"funasr-go/internal/respool"
 )
 
-// Pool 简单的缓冲引擎池：Warmup 填满 channel，Get/Put 借还。
+// Pool Paraformer ASR 引擎池（docs/pool.md）。
 type Pool struct {
-	log     *slog.Logger
-	cfg     *config.Config
-	ch      chan *ASREngine
-	maxSize int
-	mu      sync.Mutex
-	closed  bool
+	log *slog.Logger
+	cfg *config.Config
+	p   *respool.Pool[*ASREngine]
 }
 
-// NewPool 创建池；maxSize 取自 model.num_workers，0 则 max(1, NumCPU)。
+// NewPool 创建池；容量为 model.EffectiveAsrPoolSize()；等待队列与超时见 model 池配置。
 func NewPool(log *slog.Logger, cfg *config.Config) (*Pool, error) {
-	max := cfg.Model.NumWorkers
-	if max <= 0 {
-		max = runtime.NumCPU()
-		if max < 1 {
-			max = 1
+	if cfg == nil {
+		return nil, fmt.Errorf("nil config")
+	}
+	size := cfg.Model.EffectiveAsrPoolSize()
+	maxWait := cfg.Model.ResolvedPoolWaitQueueMax()
+	acq := cfg.Model.ResolvedPoolAcquireTimeout()
+	destroy := func(e *ASREngine) {
+		if e != nil {
+			_ = e.Close()
 		}
 	}
 	return &Pool{
-		log:     log,
-		cfg:     cfg,
-		ch:      make(chan *ASREngine, max),
-		maxSize: max,
+		log: log,
+		cfg: cfg,
+		p:   respool.New[*ASREngine](log, "asr", size, maxWait, acq, destroy),
 	}, nil
 }
 
-// MaxSize 池容量（健康检查）。
-func (p *Pool) MaxSize() int { return p.maxSize }
+// MaxSize 池容量。
+func (p *Pool) MaxSize() int {
+	if p == nil || p.p == nil {
+		return 0
+	}
+	return p.p.MaxSize()
+}
 
-// Warmup 预创建 n 个引擎；n 超过容量时截断。
+// Warmup 预创建 n 个引擎。
 func (p *Pool) Warmup(n int) error {
-	if n > p.maxSize {
-		n = p.maxSize
+	if p == nil || p.p == nil {
+		return fmt.Errorf("engine pool not initialized")
 	}
-	if p.log != nil {
-		p.log.Info("engine pool warmup start", "target", n, "max", p.maxSize)
+	if n > p.MaxSize() {
+		n = p.MaxSize()
 	}
-	for i := 0; i < n; i++ {
-		e, err := NewASREngine(p.log, p.cfg)
-		if err != nil {
-			return fmt.Errorf("warmup slot %d: %w", i, err)
-		}
-		p.ch <- e
-		if p.log != nil {
-			p.log.Info("engine pool warmup slot ready", "index", i+1, "of", n)
-		}
-	}
-	return nil
+	return p.p.Warmup(n, func() (*ASREngine, error) {
+		return NewASREngine(p.log, p.cfg)
+	})
 }
 
-// Get 从池中取引擎。
+// Get 借出引擎。
 func (p *Pool) Get(ctx context.Context) (*ASREngine, error) {
-	select {
-	case e := <-p.ch:
-		if e == nil {
-			return nil, fmt.Errorf("pool closed")
-		}
-		if p.log != nil {
-			p.log.Debug("engine pool get")
-		}
-		return e, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	if p == nil || p.p == nil {
+		return nil, fmt.Errorf("engine pool not initialized")
 	}
+	return p.p.Get(ctx)
 }
 
-// PutWithCheck 阶段 6 占位：将来在归还前做轻量推理自检；当前等同 Put。
+// PutWithCheck 归还前占位自检；当前等同 Put。
 func (p *Pool) PutWithCheck(e *ASREngine) {
 	if p.log != nil {
 		p.log.Debug("engine pool put with check (noop)")
@@ -85,41 +73,22 @@ func (p *Pool) PutWithCheck(e *ASREngine) {
 	p.Put(e)
 }
 
-// Put 归还引擎；若池已关闭则销毁实例。
+// Put 归还引擎。
 func (p *Pool) Put(e *ASREngine) {
-	if e == nil {
-		return
-	}
-	p.mu.Lock()
-	done := p.closed
-	p.mu.Unlock()
-	if done {
-		_ = e.Close()
-		return
-	}
-	select {
-	case p.ch <- e:
-		if p.log != nil {
-			p.log.Debug("engine pool put")
-		}
-	default:
-		_ = e.Close()
-	}
-}
-
-// Close 关闭池并释放所有引擎。
-func (p *Pool) Close() {
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		return
-	}
-	p.closed = true
-	p.mu.Unlock()
-	close(p.ch)
-	for e := range p.ch {
+	if p == nil || p.p == nil {
 		if e != nil {
 			_ = e.Close()
 		}
+		return
 	}
+	p.p.Put(e)
+}
+
+// Close 关闭池。
+func (p *Pool) Close() {
+	if p == nil || p.p == nil {
+		return
+	}
+	p.p.Close()
+	p.p = nil
 }

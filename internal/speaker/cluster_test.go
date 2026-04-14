@@ -10,14 +10,14 @@ func TestOnlineClusterAssign(t *testing.T) {
 	a := []float32{1, 0, 0}
 	b := []float32{0.99, 0.01, 0}
 	cent := []float32{0, 1, 0}
-	if c.Assign(a) != "speaker01" {
-		t.Fatal()
+	if got := c.Assign(a); got != "Speaker01" {
+		t.Fatalf("got %q", got)
 	}
-	if c.Assign(b) != "speaker01" {
-		t.Fatal("b should match a")
+	if got := c.Assign(b); got != "Speaker01" {
+		t.Fatalf("b should match a, got %q", got)
 	}
-	if c.Assign(cent) != "speaker02" {
-		t.Fatal("orthogonal should be new speaker")
+	if got := c.Assign(cent); got != "Speaker02" {
+		t.Fatalf("orthogonal should be new speaker, got %q", got)
 	}
 }
 

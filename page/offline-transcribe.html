@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- 若 HTTP 入口带路径前缀（如 /myapp/offline），请设为 /myapp/asr/api/v1；默认可删，使用相对路径 asr/api/v1 -->
+<meta name="asr-api-prefix" content="">
 <title>离线转录</title>
 <style>
   :root {
@@ -252,6 +254,35 @@
 
 <script>
 (function () {
+  var meta = document.querySelector('meta[name="asr-api-prefix"]');
+  var rawPrefix = meta ? meta.getAttribute('content') : null;
+  var apiPrefix = (rawPrefix == null ? '' : String(rawPrefix)).trim().replace(/\/$/, '');
+  if (!apiPrefix) {
+    apiPrefix = 'asr/api/v1';
+  }
+  function apiURL(suffix) {
+    var base = apiPrefix.replace(/\/$/, '');
+    var suf = String(suffix || '').replace(/^\//, '');
+    return base + '/' + suf;
+  }
+  function parseJsonBody(res, text) {
+    var t = (text || '').replace(/^\uFEFF/, '').trim();
+    if (!t) {
+      throw new Error('空响应 (HTTP ' + res.status + ')，请确认 API 地址与页面同源或设置 meta asr-api-prefix');
+    }
+    try {
+      return JSON.parse(t);
+    } catch (e) {
+      throw new Error('非 JSON 响应 (HTTP ' + res.status + '): ' + t.slice(0, 180));
+    }
+  }
+  function envelopeHttpOk(j) {
+    if (!j || typeof j !== 'object') return false;
+    var st = j.status;
+    if (st === 200) return true;
+    return String(st == null ? '' : st).trim() === '200';
+  }
+
   var $file = document.getElementById('audioFile');
   var $btn = document.getElementById('btnTranscribe');
   var $status = document.getElementById('status');
@@ -434,23 +465,36 @@
   async function upload(file) {
     var fd = new FormData();
     fd.append('file', file, file.name);
-    var res = await fetch('/asr/api/v1/file/upload', { method: 'POST', body: fd });
-    var j = await res.json();
-    if (String(j.status) !== '200') throw new Error(j.message || 'upload failed');
-    if (!j.result) throw new Error(j.message || 'no audio id');
-    return j.result;
+    var res = await fetch(apiURL('file/upload'), { method: 'POST', body: fd });
+    var j = parseJsonBody(res, await res.text());
+    if (!envelopeHttpOk(j)) {
+      throw new Error(j.message || ('上传失败 (status=' + JSON.stringify(j.status) + ')'));
+    }
+    var rid = j.result != null ? String(j.result) : '';
+    if (!rid || rid === '-1') {
+      throw new Error(j.message || '未返回 audioId');
+    }
+    return rid;
   }
 
   async function startAsr(audioId) {
-    var res = await fetch('/asr/api/v1/file/startAsr', {
+    var res = await fetch(apiURL('file/startAsr'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ audioId: audioId })
     });
-    var j = await res.json();
-    if (String(j.status) !== '200') throw new Error(j.message || 'startAsr failed');
-    if (!j.result) throw new Error(j.message || 'no task id');
-    return j.result;
+    var j = parseJsonBody(res, await res.text());
+    if (!envelopeHttpOk(j)) {
+      throw new Error(j.message || ('创建任务失败 (status=' + JSON.stringify(j.status) + ')'));
+    }
+    var tid = j.result != null ? String(j.result) : '';
+    if (!tid) {
+      throw new Error(j.message || '未返回 taskId');
+    }
+    if (tid === '-1') {
+      throw new Error(j.message || '创建任务被拒绝');
+    }
+    return tid;
   }
 
   async function pollResult(taskId) {
@@ -458,12 +502,12 @@
     var maxTries = 600;
     for (var i = 0; i < maxTries; i++) {
       if (pollAborted) throw new Error('已取消');
-      var res = await fetch('/asr/api/v1/file/asrResult', {
+      var res = await fetch(apiURL('file/asrResult'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ taskId: taskId })
       });
-      var j = await res.json();
+      var j = parseJsonBody(res, await res.text());
       if (j.result === '0') return j.data || [];
       if (j.result === '-1') throw new Error(j.message || '识别失败');
       var cost = asrStartAt ? ('，已用时 ' + formatCostMs(performance.now() - asrStartAt)) : '';

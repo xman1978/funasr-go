@@ -41,11 +41,22 @@ type ModelConfig struct {
 	Punc              PuncModelPaths        `yaml:"punc"`
 	RuleITN           RuleITNConfig         `yaml:"rule_itn"`
 	Speaker           SpeakerModelPaths     `yaml:"speaker"`
-	NumWorkers        int                   `yaml:"num_workers"`
+	// AsrPoolSize Paraformer 引擎池容量（docs/pool.md）；0 或未设置时见 EffectiveAsrPoolSize。
+	AsrPoolSize int `yaml:"asr_pool_size"`
+	// NumWorkers 已弃用，请使用 asr_pool_size；仍为解析旧 config保留。
+	NumWorkers int `yaml:"num_workers"`
 	ExecutionProvider string                `yaml:"execution_provider"`
 	IntraOpThreads    int                   `yaml:"intra_op_threads"`
 	InterOpThreads    int                   `yaml:"inter_op_threads"`
 	Feature           FeatureConfig         `yaml:"feature"`
+
+	// 推理资源池（docs/pool.md）。0 表示由 Resolved* 使用与 asr_pool_size 相关的默认规则。
+	VadPoolSize        int      `yaml:"vad_pool_size"`
+	VadStreamPoolSize  int      `yaml:"vad_stream_pool_size"`
+	PuncPoolSize       int      `yaml:"punc_pool_size"`
+	SpeakerPoolSize    int      `yaml:"speaker_pool_size"`
+	PoolAcquireTimeout Duration `yaml:"pool_acquire_timeout"`
+	PoolWaitQueueMax   int      `yaml:"pool_wait_queue_max"`
 }
 
 type ParaformerPaths struct {

@@ -25,22 +25,22 @@ type Offline struct {
 	audio              *audio.Processor
 	punc               *text.PuncRestorer
 	ruleITN            *text.RuleITN
-	vad                *vad.FsmnVAD
+	vadPool            *vad.FsmnVADPool
 	spk                *speaker.Service
 	asrChunkSamples    int // 单段 ASR 最长样本数（长 VAD 段内再切）
 	segmentConcurrency int // VAD 段并行 ASR 上限（与 engine pool 取小）
 }
 
-// NewOffline vad 非空且初始化成功时用 FSMN VAD 切段；否则整段为一条语音。
+// NewOffline vadPool 非空时用 FSMN VAD 池切段；否则整段为一条语音。
 // asrChunkSamples：Paraformer 单次推理 PCM 上限（样本数）；<=0 时用 120s。
-func NewOffline(log *slog.Logger, pool *engine.Pool, proc *audio.Processor, punc *text.PuncRestorer, ruleITN *text.RuleITN, asrChunkSamples int, vadEng *vad.FsmnVAD, spk *speaker.Service, segmentConcurrency int) *Offline {
+func NewOffline(log *slog.Logger, pool *engine.Pool, proc *audio.Processor, punc *text.PuncRestorer, ruleITN *text.RuleITN, asrChunkSamples int, vadPool *vad.FsmnVADPool, spk *speaker.Service, segmentConcurrency int) *Offline {
 	if asrChunkSamples <= 0 {
 		asrChunkSamples = 120 * sampleRate
 	}
 	if segmentConcurrency < 1 {
 		segmentConcurrency = 1
 	}
-	return &Offline{log: log, pool: pool, audio: proc, punc: punc, ruleITN: ruleITN, vad: vadEng, spk: spk, asrChunkSamples: asrChunkSamples, segmentConcurrency: segmentConcurrency}
+	return &Offline{log: log, pool: pool, audio: proc, punc: punc, ruleITN: ruleITN, vadPool: vadPool, spk: spk, asrChunkSamples: asrChunkSamples, segmentConcurrency: segmentConcurrency}
 }
 
 // Close 释放 VAD、说话人、标点等资源。
@@ -49,10 +49,9 @@ func (o *Offline) Close() error {
 		return nil
 	}
 	var errs []error
-	if o.vad != nil {
-		if e := o.vad.Close(); e != nil {
-			errs = append(errs, e)
-		}
+	if o.vadPool != nil {
+		o.vadPool.Close()
+		o.vadPool = nil
 	}
 	if o.spk != nil {
 		if e := o.spk.Close(); e != nil {
@@ -113,8 +112,8 @@ func (o *Offline) transcribeFromPCM(ctx context.Context, pcm []float32) ([]AsrTe
 		vadSegs = vad.WholeUtterance(len(pcm), sampleRate)
 	}
 	if o.log != nil {
-		if o.vad == nil {
-			o.log.Debug("offline vad disabled (vad engine nil), using whole utterance", "segments", len(vadSegs))
+		if o.vadPool == nil {
+			o.log.Debug("offline vad disabled (no vad pool), using whole utterance", "segments", len(vadSegs))
 		} else if err != nil {
 			o.log.Debug("offline vad detect failed, fallback whole utterance", "segments", len(vadSegs))
 		} else {
@@ -261,10 +260,15 @@ func (o *Offline) transcribeFromPCM(ctx context.Context, pcm []float32) ([]AsrTe
 }
 
 func (o *Offline) detectSpeechSegments(ctx context.Context, pcm []float32) ([]vad.Segment, error) {
-	if o.vad != nil {
-		return o.vad.DetectSegments(ctx, pcm)
+	if o.vadPool == nil {
+		return vad.WholeUtterance(len(pcm), sampleRate), nil
 	}
-	return vad.WholeUtterance(len(pcm), sampleRate), nil
+	v, err := o.vadPool.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer o.vadPool.Put(v)
+	return v.DetectSegments(ctx, pcm)
 }
 
 type msSpan struct {
@@ -336,9 +340,8 @@ func (o *Offline) recognizeSegmentPCM(ctx context.Context, pcm []float32) (strin
 		if err != nil {
 			return "", err
 		}
-		s, err := eng.RecognizePCM(ctx, pcm)
-		o.pool.Put(eng)
-		return s, err
+		defer o.pool.Put(eng)
+		return eng.RecognizePCM(ctx, pcm)
 	}
 	var b strings.Builder
 	total := (len(pcm) + max - 1) / max
@@ -358,8 +361,10 @@ func (o *Offline) recognizeSegmentPCM(ctx context.Context, pcm []float32) (strin
 		if err != nil {
 			return "", err
 		}
-		part, err := eng.RecognizePCM(ctx, sub)
-		o.pool.Put(eng)
+		part, err := func() (string, error) {
+			defer o.pool.Put(eng)
+			return eng.RecognizePCM(ctx, sub)
+		}()
 		if err != nil {
 			return "", err
 		}

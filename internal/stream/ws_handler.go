@@ -221,7 +221,7 @@ func serveWS(a *app.Application, w http.ResponseWriter, r *http.Request) {
 	}
 
 	mode := "continuous_chunk"
-	if a.WSVAD != nil {
+	if a.VADStreamPool != nil {
 		mode = "continuous_vad"
 	}
 	proto := "compact"
@@ -403,14 +403,23 @@ func streamFlush(
 	}
 
 	var segs []vad.Segment
-	if a.WSVAD != nil {
-		var err error
-		segs, err = a.WSVAD.DetectSegments(ctx, pcm)
-		if err != nil {
+	if a.VADStreamPool != nil {
+		v, gerr := a.VADStreamPool.Get(ctx)
+		if gerr != nil {
 			if log != nil {
-				log.Warn("ws stream vad", "err", err)
+				log.Warn("ws stream vad pool", "err", gerr)
 			}
 			segs = vad.WholeUtterance(len(pcm), wsSampleRate)
+		} else {
+			defer a.VADStreamPool.Put(v)
+			var err error
+			segs, err = v.DetectSegments(ctx, pcm)
+			if err != nil {
+				if log != nil {
+					log.Warn("ws stream vad", "err", err)
+				}
+				segs = vad.WholeUtterance(len(pcm), wsSampleRate)
+			}
 		}
 	} else {
 		chunkN := wsNoVADChunkSec * wsSampleRate
@@ -425,7 +434,7 @@ func streamFlush(
 	}
 
 	// 仅 VAD 路径：整缓冲一条语音时 hangover 无法切句末，等停顿/更多音频或 forceFinal；固定秒切模式不受影响。
-	if a.WSVAD != nil && !forceFinal && hang > 0 && len(segs) == 1 {
+	if a.VADStreamPool != nil && !forceFinal && hang > 0 && len(segs) == 1 {
 		s0 := segs[0]
 		if s0.StartMS == 0 && s0.EndMS >= endMS-80 {
 			// VAD 未形成句末时，按最大段长兜底强切，避免长句连续说话导致“几秒后才出字”。
@@ -532,72 +541,74 @@ func isSilentPCM(pcm []float32) bool {
 func runSegmentWorker(ctx context.Context, a *app.Application, c *websocket.Conn, log *slog.Logger, tasks <-chan segmentTask, sent *atomic.Int32) {
 	sentenceID := 0
 	for t := range tasks {
-		getWait0 := time.Now()
-		eng, err := a.EnginePool.Get(ctx)
-		if log != nil {
-			if w := time.Since(getWait0); w > 300*time.Millisecond {
-				log.Info("ws segment blocked on engine pool (offline/parallel ASR may hold all engines; raise model.num_workers or reduce load)",
-					"wait_ms", w.Milliseconds(),
-					"segment_pcm_ms", t.endAbs-t.beginAbs,
-				)
-			}
-		}
-		if err != nil {
+		func() {
+			getWait0 := time.Now()
+			eng, err := a.EnginePool.Get(ctx)
 			if log != nil {
-				log.Warn("ws segment worker engine", "err", err)
-			}
-			_ = wsSendJSON(c, ctx, ResultFrame{Code: 2301, Msg: err.Error(), Name: t.micName, HeadType: 2301})
-			continue
-		}
-		infer0 := time.Now()
-		text, err := eng.RecognizePCM(ctx, t.pcm)
-		a.EnginePool.PutWithCheck(eng)
-		if log != nil {
-			if inf := time.Since(infer0); inf > 600*time.Millisecond {
-				log.Info("ws segment infer slow", "infer_ms", inf.Milliseconds(), "audio_ms", t.endAbs-t.beginAbs)
-			}
-		}
-		if err != nil {
-			if log != nil {
-				log.Warn("ws segment worker recognize", "err", err)
-			}
-			_ = wsSendJSON(c, ctx, ResultFrame{Code: 2301, Msg: err.Error(), Name: t.micName, HeadType: 2301})
-			continue
-		}
-		text = strings.TrimSpace(text)
-		if text != "" {
-			if p := a.Punc; p != nil {
-				text, err = p.AddPunctuation(ctx, text, "zh-cn")
-				if err != nil {
-					_ = wsSendJSON(c, ctx, ResultFrame{Code: 2301, Msg: err.Error(), Name: t.micName, HeadType: 2301})
-					continue
+				if w := time.Since(getWait0); w > 300*time.Millisecond {
+					log.Info("ws segment blocked on engine pool (offline/parallel ASR may hold all engines; raise model.asr_pool_size or reduce load)",
+						"wait_ms", w.Milliseconds(),
+						"segment_pcm_ms", t.endAbs-t.beginAbs,
+					)
 				}
-				text = strings.TrimSpace(text)
 			}
-			text = applyRuleITN(a, text)
-		}
-		if text == "" {
-			continue
-		}
-		sentenceID++
-		if log != nil {
-			if segDur := t.endAbs - t.beginAbs; segDur > 12000 {
-				log.Info("ws segment audio span", "audio_ms", segDur, "mic", t.micName)
+			if err != nil {
+				if log != nil {
+					log.Warn("ws segment worker engine", "err", err)
+				}
+				_ = wsSendJSON(c, ctx, ResultFrame{Code: 2301, Msg: err.Error(), Name: t.micName, HeadType: 2301})
+				return
 			}
-		}
-		if err := wsSendJSON(c, ctx, ResultFrame{
-			Code: 2300, Msg: "", Name: t.micName,
-			SentenceID: sentenceID, StatusCode: 0,
-			BeginTime: t.beginAbs, EndTime: t.endAbs,
-			Text: text, Timespan: time.Now().UnixMilli(),
-			HeadType: 2300,
-		}); err != nil {
+			defer a.EnginePool.Put(eng)
+			infer0 := time.Now()
+			text, err := eng.RecognizePCM(ctx, t.pcm)
 			if log != nil {
-				log.Warn("ws segment worker send", "err", err)
+				if inf := time.Since(infer0); inf > 600*time.Millisecond {
+					log.Info("ws segment infer slow", "infer_ms", inf.Milliseconds(), "audio_ms", t.endAbs-t.beginAbs)
+				}
 			}
-			return
-		}
-		sent.Store(int32(sentenceID))
+			if err != nil {
+				if log != nil {
+					log.Warn("ws segment worker recognize", "err", err)
+				}
+				_ = wsSendJSON(c, ctx, ResultFrame{Code: 2301, Msg: err.Error(), Name: t.micName, HeadType: 2301})
+				return
+			}
+			text = strings.TrimSpace(text)
+			if text != "" {
+				if p := a.Punc; p != nil {
+					text, err = p.AddPunctuation(ctx, text, "zh-cn")
+					if err != nil {
+						_ = wsSendJSON(c, ctx, ResultFrame{Code: 2301, Msg: err.Error(), Name: t.micName, HeadType: 2301})
+						return
+					}
+					text = strings.TrimSpace(text)
+				}
+				text = applyRuleITN(a, text)
+			}
+			if text == "" {
+				return
+			}
+			sentenceID++
+			if log != nil {
+				if segDur := t.endAbs - t.beginAbs; segDur > 12000 {
+					log.Info("ws segment audio span", "audio_ms", segDur, "mic", t.micName)
+				}
+			}
+			if err := wsSendJSON(c, ctx, ResultFrame{
+				Code: 2300, Msg: "", Name: t.micName,
+				SentenceID: sentenceID, StatusCode: 0,
+				BeginTime: t.beginAbs, EndTime: t.endAbs,
+				Text: text, Timespan: time.Now().UnixMilli(),
+				HeadType: 2300,
+			}); err != nil {
+				if log != nil {
+					log.Warn("ws segment worker send", "err", err)
+				}
+				return
+			}
+			sent.Store(int32(sentenceID))
+		}()
 	}
 }
 

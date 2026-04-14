@@ -25,10 +25,10 @@ type Application struct {
 	Log               *slog.Logger
 	ORTInitialized    bool
 	ModelPathWarnings []string
-	EnginePool        *engine.Pool
-	// WSVAD 独立 ONNX 会话，仅供 WebSocket 连续识别使用，避免与离线 Pipeline 共用 VAD 并发 Run。
-	WSVAD    *vad.FsmnVAD
-	Punc     *text.PuncRestorer
+	EnginePool *engine.Pool
+	// VADStreamPool WebSocket 流式 VAD 池，与离线 vad池会话隔离（docs/pool.md）。
+	VADStreamPool *vad.FsmnVADPool
+	Punc          *text.PuncRestorer
 	RuleITN  *text.RuleITN
 	Store    *offline.Store
 	Pipeline *pipeline.Offline

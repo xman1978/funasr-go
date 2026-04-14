@@ -90,14 +90,26 @@ func pickONNXLibInDir(dir string) string {
 	var names string
 	switch runtime.GOOS {
 	case "windows":
-		names = "onnxruntime-win-amd64.dll"
+		if strings.Contains(runtime.GOARCH, "arm64") {
+			names = "onnxruntime-win-arm64.dll"
+		} else if strings.Contains(runtime.GOARCH, "amd64") {
+			names = "onnxruntime-win-amd64.dll"
+		} else {
+			return ""
+		}
 	case "darwin":
-		names = "libonnxruntime-macos-arm64.dylib"
+		if strings.Contains(runtime.GOARCH, "arm64") {
+			names = "libonnxruntime-macos-arm64.dylib"
+		} else if strings.Contains(runtime.GOARCH, "amd64") {
+			names = "libonnxruntime-macos-amd64.dylib"
+		} else {
+			return ""
+		}
 	case "linux":
 		if strings.Contains(runtime.GOARCH, "aarch64") {
-			names = "libonnxruntime-linux-aarch64.a"
+			names = "libonnxruntime-linux-aarch64.so"
 		} else if strings.Contains(runtime.GOARCH, "amd64") {
-			names = "libonnxruntime-linux-amd64.a"
+			names = "libonnxruntime-linux-amd64.so"
 		} else {
 			return ""
 		}
@@ -193,12 +205,12 @@ func main() {
 	application.RuleITN = text.NewRuleITN(cfg.Model.RuleITN.Disabled, cfg.Model.RuleITN.PhoneMinDigits)
 
 	if ortErr == nil {
-		wsVAD, wsVErr := vad.NewFsmnVADStream(log, cfg, true)
+		vadStreamPool, wsVErr := vad.NewStreamPool(log, cfg, true)
 		if wsVErr != nil {
-			log.Error("websocket vad init", "err", wsVErr)
-		} else if wsVAD != nil {
-			application.WSVAD = wsVAD
-			log.Info("websocket stream vad ready (separate session from offline pipeline)")
+			log.Error("websocket vad pool", "err", wsVErr)
+		} else if vadStreamPool != nil {
+			application.VADStreamPool = vadStreamPool
+			log.Info("websocket vad pool ready", "size", vadStreamPool.MaxSize())
 		}
 	}
 
@@ -208,9 +220,16 @@ func main() {
 	} else {
 		application.Store = st
 		proc := audio.NewProcessor(log, &cfg.Audio)
-		vadEng, vadErr := vad.NewFsmnVAD(log, cfg, ortErr == nil)
-		if vadErr != nil {
-			log.Error("fsmn vad init", "err", vadErr)
+		var vadOff *vad.FsmnVADPool
+		if ortErr == nil {
+			var vadErr error
+			vadOff, vadErr = vad.NewOfflinePool(log, cfg, true)
+			if vadErr != nil {
+				log.Error("offline vad pool", "err", vadErr)
+				vadOff = nil
+			} else if vadOff != nil {
+				log.Info("offline vad pool ready", "size", vadOff.MaxSize())
+			}
 		}
 		spk, spkErr := speaker.NewService(log, cfg, ortErr == nil)
 		if spkErr != nil {
@@ -228,7 +247,7 @@ func main() {
 		}
 		asrChunkSamples := asrChunkSec * 16000
 		segPar := cfg.Audio.ResolvedOfflineSegmentConcurrency()
-		application.Pipeline = pipeline.NewOffline(log, application.EnginePool, proc, puncR, application.RuleITN, asrChunkSamples, vadEng, spk, segPar)
+		application.Pipeline = pipeline.NewOffline(log, application.EnginePool, proc, puncR, application.RuleITN, asrChunkSamples, vadOff, spk, segPar)
 		application.Disp = dispatcher.New(log, 2)
 		application.Hotwords = hotwords.NewManager(log, &cfg.Hotwords)
 		if e := application.Hotwords.ReloadFromFile(); e != nil && cfg.Hotwords.Enabled {
@@ -264,9 +283,9 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
-	if application.WSVAD != nil {
-		_ = application.WSVAD.Close()
-		application.WSVAD = nil
+	if application.VADStreamPool != nil {
+		application.VADStreamPool.Close()
+		application.VADStreamPool = nil
 	}
 	if application.Pipeline != nil {
 		_ = application.Pipeline.Close()

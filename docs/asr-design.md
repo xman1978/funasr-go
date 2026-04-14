@@ -2403,7 +2403,7 @@ model:
     vocab: "./models/punc_ct-transformer_cn-en-common-vocab471067-large-onnx/vocab.txt"
 
   # 引擎配置 → EnginePool 消费
-  num_workers: 0             # 0 = 自动 (runtime.NumCPU()，建议 Ncpu×1.5) → EnginePool.maxSize
+  asr_pool_size: 0         # 0 = 自动 (runtime.NumCPU()，建议 Ncpu×1.5) → EnginePool.maxSize；旧键 num_workers 仍兼容
   execution_provider: "cpu"  # "cpu" | "cuda" → ASREngine 创建时传入
   intra_op_threads: 4        # → onnxruntime_go / ONNX Runtime SessionOptions
   inter_op_threads: 1        # → onnxruntime_go / ONNX Runtime SessionOptions

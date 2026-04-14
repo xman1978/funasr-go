@@ -53,7 +53,19 @@ model:
     # frame_length_ms: 25
     # frame_shift_ms: 10
     # fft_size: 512
-  num_workers: 4
+  # Paraformer ASR 引擎池大小；0 表示 max(1, CPU核数)。兼容旧键 num_workers（见 pools_resolve.go）。
+  asr_pool_size: 2
+  # 推理资源池（docs/pool.md）：VAD / 标点 / 说话人独立池大小；未单独设置时默认与 asr_pool_size 同量级。
+  # 0 表示按内置规则解析（见 internal/config/pools_resolve.go）。
+  vad_pool_size: 2
+  # 实时 WebSocket VAD 池；0 表示与 vad_pool_size（若非 0）或 EffectiveAsrPoolSize 一致。
+  vad_stream_pool_size: 2
+  punc_pool_size: 2
+  speaker_pool_size: 2
+  # 仅约束「等到槽位」的等待时间，不含推理耗时；0 表示默认 30s。
+  pool_acquire_timeout: 30s
+  # 池外等待 Get 的 goroutine 上限（有界排队）；0 表示默认 64。
+  pool_wait_queue_max: 0
   execution_provider: "cpu"
   intra_op_threads: 4
   inter_op_threads: 1
@@ -77,7 +89,7 @@ audio:
   offline_asr_chunk_sec: 120
   # 单任务转写总超时（须大于「音频时长/块长×单次 ASR」量级）；默认 3h
   offline_task_timeout: 180m
-  # 离线 VAD 切段后并行 ASR 的并发数；0 表示 max(1, CPU核数/2)，且不超过 model.num_workers 对应的引擎池大小
+  # 离线 VAD 切段后并行 ASR 的并发数；0 表示 max(1, CPU核数/2)，且不超过 model.asr_pool_size 对应的引擎池大小
   offline_segment_concurrency: 0
   max_file_size: 104857600
   # 离线上传扩展名见 internal/offline/store.go inferFormat；含常见视频容器（FFmpeg 抽音轨转 16k mono PCM）

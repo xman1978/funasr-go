@@ -89,6 +89,12 @@ func (c *Config) ConfigSummary() map[string]string {
 		"speaker_onnx":                c.Model.Speaker.ONNX,
 		"speaker_enabled":             strconv.FormatBool(c.Model.Speaker.Enabled),
 		"offline_segment_concurrency": offlineSegConcSummary(c),
+		"vad_pool_size":               strconv.Itoa(c.Model.ResolvedVadPoolSize()),
+		"vad_stream_pool_size":        strconv.Itoa(c.Model.ResolvedVadStreamPoolSize()),
+		"punc_pool_size":              strconv.Itoa(c.Model.ResolvedPuncPoolSize()),
+		"speaker_pool_size":           strconv.Itoa(c.Model.ResolvedSpeakerPoolSize()),
+		"pool_wait_queue_max":         strconv.Itoa(c.Model.ResolvedPoolWaitQueueMax()),
+		"asr_pool_size":               strconv.Itoa(c.Model.EffectiveAsrPoolSize()),
 	}
 }
 
